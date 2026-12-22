@@ -79,6 +79,9 @@ public class FinancialTransaction extends BaseEntity {
     @Column(name = "purchase_date")
     private LocalDate purchaseDate;
 
+    @Column(name = "original_purchase_date")
+    private LocalDate originalPurchaseDate;
+
     @Column(name = "due_date")
     private LocalDate dueDate;
 

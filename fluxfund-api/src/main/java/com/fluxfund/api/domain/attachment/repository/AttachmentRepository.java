@@ -14,6 +14,8 @@ import com.fluxfund.api.domain.attachment.dto.AttachmentCountByTransactionProjec
 
 public interface AttachmentRepository extends JpaRepository<Attachment, UUID> {
 
+    long countByOrganizationIdAndFinancialTransactionId(UUID organizationId, UUID financialTransactionId);
+
     List<Attachment> findAllByFinancialTransactionIdAndOrganizationIdOrderByUploadedAtDesc(
             UUID financialTransactionId,
             UUID organizationId);

@@ -47,6 +47,21 @@ public interface FinancialTransactionRepository
             String externalId);
 
     @Query("""
+            select transaction from FinancialTransaction transaction
+            where transaction.organization.id = :organizationId
+              and transaction.account.id = :accountId
+              and transaction.settlementDate = :settlementDate
+              and transaction.type = :type
+              and transaction.expectedAmount = :amount
+            """)
+    List<FinancialTransaction> findFingerprintCandidates(
+            @Param("organizationId") UUID organizationId,
+            @Param("accountId") UUID accountId,
+            @Param("settlementDate") LocalDate settlementDate,
+            @Param("type") FinancialTransactionType type,
+            @Param("amount") BigDecimal amount);
+
+    @Query("""
                     select coalesce(sum(abs(t.settledAmount)), 0)
                     from FinancialTransaction t
                     where t.organization.id = :organizationId
@@ -1152,6 +1167,32 @@ findMonthlyCashFlow(
     List<FinancialTransaction> findAllByOrganizationIdAndImportBatchIdForUpdate(
             @Param("organizationId") UUID organizationId,
             @Param("batchId") UUID batchId);
+
+    @Query("""
+            select transaction from FinancialTransaction transaction
+            join fetch transaction.creditCardStatement statement
+            where transaction.organization.id = :organizationId
+              and transaction.source = com.fluxfund.api.domain.financialtransaction.FinancialTransactionSource.CREDIT_CARD
+              and transaction.externalId like 'BRADESCO_CARD_XLSX:%'
+              and transaction.originalPurchaseDate is null
+              and transaction.rawDescription is not null
+            order by transaction.purchaseDate asc, transaction.id asc
+            """)
+    List<FinancialTransaction> findBradescoInstallmentRepairCandidates(
+            @Param("organizationId") UUID organizationId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select transaction from FinancialTransaction transaction
+            join fetch transaction.creditCardStatement statement
+            where transaction.organization.id = :organizationId
+              and transaction.id in :transactionIds
+              and transaction.source = com.fluxfund.api.domain.financialtransaction.FinancialTransactionSource.CREDIT_CARD
+              and transaction.externalId like 'BRADESCO_CARD_XLSX:%'
+            """)
+    List<FinancialTransaction> findBradescoRepairCandidatesForUpdate(
+            @Param("organizationId") UUID organizationId,
+            @Param("transactionIds") List<UUID> transactionIds);
 
             @Query(value = """
         select

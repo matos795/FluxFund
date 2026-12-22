@@ -9,6 +9,8 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DateUtil;
@@ -22,6 +24,9 @@ import com.fluxfund.api.shared.importer.ImportedTransactionRow;
 
 @Component
 public class BradescoCreditCardXlsxParser {
+
+    private static final Pattern INSTALLMENT_PATTERN = Pattern.compile(
+            "(?iu)\\bParcela\\s+(\\d+)\\s+de\\s+(\\d+)\\b");
 
     public List<ImportedTransactionRow> parse(MultipartFile file) {
         validateFile(file);
@@ -75,6 +80,7 @@ public class BradescoCreditCardXlsxParser {
                 }
 
                 String normalizedDescription = normalizeDescription(description);
+                Installment installment = parseInstallment(normalizedDescription);
                 String externalId = buildExternalId(date, normalizedDescription, amount, rowIndex);
 
                 rows.add(new ImportedTransactionRow(
@@ -82,7 +88,9 @@ public class BradescoCreditCardXlsxParser {
                         normalizedDescription,
                         amount,
                         externalId,
-                        null));
+                        null,
+                        installment == null ? null : installment.number(),
+                        installment == null ? null : installment.count()));
             }
 
             return rows;
@@ -91,6 +99,26 @@ public class BradescoCreditCardXlsxParser {
         } catch (Exception exception) {
             throw new BusinessException("Não foi possível ler a planilha Bradesco: " + exception.getMessage());
         }
+    }
+
+    private Installment parseInstallment(String description) {
+        Matcher matcher = INSTALLMENT_PATTERN.matcher(description);
+
+        if (!matcher.find()) {
+            return null;
+        }
+
+        int number = Integer.parseInt(matcher.group(1));
+        int count = Integer.parseInt(matcher.group(2));
+
+        if (number <= 0 || count <= 0 || number > count) {
+            throw new BusinessException("Parcela inválida na descrição: " + description);
+        }
+
+        return new Installment(number, count);
+    }
+
+    private record Installment(int number, int count) {
     }
 
     private void validateFile(MultipartFile file) {

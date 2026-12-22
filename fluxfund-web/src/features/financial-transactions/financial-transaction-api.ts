@@ -1,6 +1,6 @@
 import { httpClient } from "@/api/http-client"
 import type { PageResponse } from "@/types/page-response"
-import type { BulkCancelFinancialTransactionsResponse, ClassifyFinancialTransactionRequest, CreateAccountTransferRequest, CreateFinancialTransactionRequest, CreateTransactionAllocationRequest, FinancialTransaction, FinancialTransactionClassificationSuggestion, ImportCsvResponse, ImportOfxResponse, TransactionAllocation, TransferDirection, TransferMatchSuggestion, UpdateFinancialTransactionRequest, UpdateTransactionAllocationRequest } from "./financial-transaction-types"
+import type { BulkCancelFinancialTransactionsResponse, ClassifyFinancialTransactionRequest, CreateAccountTransferRequest, CreateFinancialTransactionRequest, CreateTransactionAllocationRequest, FinancialTransaction, FinancialTransactionClassificationSuggestion, ImportCsvResponse, ImportOfxResponse, OfxImportConfirmRequest, OfxImportPreviewResponse, TransactionAllocation, TransferDirection, TransferMatchSuggestion, UpdateFinancialTransactionRequest, UpdateTransactionAllocationRequest } from "./financial-transaction-types"
 import type { ImportProfile } from "@/utils/imports/import-profile"
 
 type GetFinancialTransactionsParams = {
@@ -175,6 +175,53 @@ export async function importOfxFile({
     },
   )
 
+  return response.data
+}
+
+export async function previewOfxFile({
+  accountId,
+  file,
+  periodStart,
+  periodEnd,
+}: {
+  accountId: string
+  file: File
+  periodStart?: string
+  periodEnd?: string
+}) {
+  const formData = new FormData()
+  formData.append("file", file)
+  const response = await httpClient.post<OfxImportPreviewResponse>(
+    "/api/v1/financial-transactions/import/ofx/preview",
+    formData,
+    {
+      params: { accountId, periodStart: periodStart || undefined, periodEnd: periodEnd || undefined },
+      headers: { "Content-Type": "multipart/form-data" },
+    },
+  )
+  return response.data
+}
+
+export async function confirmOfxImport({
+  accountId,
+  file,
+  request,
+}: {
+  accountId: string
+  file: File
+  request: OfxImportConfirmRequest
+}) {
+  const formData = new FormData()
+  formData.append("file", file)
+  formData.append("request", new Blob([JSON.stringify(request)], { type: "application/json" }))
+  const response = await httpClient.post<ImportOfxResponse>(
+    "/api/v1/financial-transactions/import/ofx/confirm",
+    formData,
+    {
+      params: { accountId },
+      headers: { "Content-Type": "multipart/form-data" },
+    },
+  )
   return response.data
 }
 

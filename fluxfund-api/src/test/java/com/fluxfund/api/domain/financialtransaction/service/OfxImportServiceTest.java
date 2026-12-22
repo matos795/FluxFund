@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -26,7 +29,10 @@ import com.fluxfund.api.domain.account.Account;
 import com.fluxfund.api.domain.account.repository.AccountRepository;
 import com.fluxfund.api.domain.audit.service.AuditLogService;
 import com.fluxfund.api.domain.financialtransaction.FinancialTransaction;
+import com.fluxfund.api.domain.financialtransaction.FinancialTransactionType;
 import com.fluxfund.api.domain.financialtransaction.TechnicalMovementType;
+import com.fluxfund.api.domain.financialtransaction.dto.OfxImportConfirmRequest;
+import com.fluxfund.api.domain.financialtransaction.dto.OfxImportPreviewStatus;
 import com.fluxfund.api.domain.financialtransaction.repository.FinancialTransactionRepository;
 import com.fluxfund.api.domain.importbatch.ImportBatch;
 import com.fluxfund.api.domain.importbatch.repository.ImportBatchRepository;
@@ -128,6 +134,133 @@ class OfxImportServiceTest {
                             transaction.getTechnicalMovementType())
                             .isEqualTo(TechnicalMovementType.NUBANK_PIX_CREDIT_BRIDGE);
                 });
+    }
+
+    @Test
+    void shouldPreviewOverlappingExportWithSameFitidAndDifferentFitidFingerprintWithoutSilentlyDiscarding() {
+        UUID organizationId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        when(accountRepository.findByIdAndOrganizationIdAndActiveTrue(accountId, organizationId))
+                .thenReturn(Optional.of(new Account()));
+        when(ofxTextNormalizer.normalize(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        FinancialTransaction exact = existing("pix-credit-123", FinancialTransactionType.INCOME,
+                "Valor adicionado para Pix no Credito", "50.00");
+        when(financialTransactionRepository.findByOrganizationIdAndAccountIdAndExternalId(
+                organizationId, accountId, "pix-credit-123")).thenReturn(Optional.of(exact));
+
+        FinancialTransaction possible = existing("old-fitid", FinancialTransactionType.EXPENSE,
+                "Transferencia enviada pelo Pix", "50.00");
+        when(financialTransactionRepository.findFingerprintCandidates(
+                eq(organizationId), eq(accountId), eq(LocalDate.of(2026, 8, 18)),
+                eq(FinancialTransactionType.EXPENSE), any(BigDecimal.class)))
+                .thenReturn(List.of(possible));
+
+        var preview = service.preview(organizationId, accountId,
+                LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 31), ofxFile());
+
+        assertThat(preview.items()).hasSize(2);
+        assertThat(preview.items().get(0).status()).isEqualTo(OfxImportPreviewStatus.EXACT_DUPLICATE);
+        assertThat(preview.items().get(1).status()).isEqualTo(OfxImportPreviewStatus.POSSIBLE_DUPLICATE);
+        assertThat(preview.items().get(1).selectedByDefault()).isFalse();
+        assertThat(preview.items().get(1).existingTransaction().externalId()).isEqualTo("old-fitid");
+    }
+
+    @Test
+    void shouldKeepDifferentDescriptionAndExcludeOutsideSelectedPeriodByDefault() {
+        UUID organizationId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        when(accountRepository.findByIdAndOrganizationIdAndActiveTrue(accountId, organizationId))
+                .thenReturn(Optional.of(new Account()));
+        when(ofxTextNormalizer.normalize(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
+        FinancialTransaction sameValueDifferentDescription = existing(
+                "another-fitid", FinancialTransactionType.EXPENSE, "DESCRICAO DIFERENTE", "50.00");
+        when(financialTransactionRepository.findFingerprintCandidates(
+                eq(organizationId), eq(accountId), eq(LocalDate.of(2026, 8, 18)),
+                any(FinancialTransactionType.class), any(BigDecimal.class)))
+                .thenAnswer(invocation -> invocation.getArgument(3) == FinancialTransactionType.EXPENSE
+                        ? List.of(sameValueDifferentDescription)
+                        : List.of());
+
+        var preview = service.preview(organizationId, accountId,
+                LocalDate.of(2026, 8, 19), LocalDate.of(2026, 8, 31), ofxFile());
+
+        assertThat(preview.items()).allSatisfy(item -> {
+            assertThat(item.outsideSelectedPeriod()).isTrue();
+            assertThat(item.selectedByDefault()).isFalse();
+        });
+        assertThat(preview.items().get(1).status()).isEqualTo(OfxImportPreviewStatus.NEW);
+    }
+
+    @Test
+    void shouldTreatSameDescriptionOnDifferentDateAsNew() {
+        UUID organizationId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        when(accountRepository.findByIdAndOrganizationIdAndActiveTrue(accountId, organizationId))
+                .thenReturn(Optional.of(new Account()));
+        when(ofxTextNormalizer.normalize(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(financialTransactionRepository.findFingerprintCandidates(
+                eq(organizationId), eq(accountId), eq(LocalDate.of(2026, 8, 18)),
+                any(FinancialTransactionType.class), any(BigDecimal.class)))
+                .thenReturn(List.of());
+
+        var preview = service.preview(organizationId, accountId,
+                LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 31), ofxFile());
+
+        assertThat(preview.items()).allSatisfy(item ->
+                assertThat(item.status()).isEqualTo(OfxImportPreviewStatus.NEW));
+    }
+
+    @Test
+    void shouldImportPossibleDuplicateOnlyAfterExplicitConfirmation() {
+        UUID organizationId = UUID.randomUUID();
+        UUID accountId = UUID.randomUUID();
+        Organization organization = new Organization();
+        Account account = new Account();
+        when(organizationRepository.findByIdAndActiveTrue(organizationId)).thenReturn(Optional.of(organization));
+        when(accountRepository.findByIdAndOrganizationIdAndActiveTrue(accountId, organizationId))
+                .thenReturn(Optional.of(account));
+        when(importBatchRepository.save(any(ImportBatch.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(ofxTextNormalizer.normalize(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(technicalMovementDetector.detect(anyList())).thenReturn(Map.of());
+
+        FinancialTransaction possible = existing("old-fitid", FinancialTransactionType.EXPENSE,
+                "Transferencia enviada pelo Pix", "50.00");
+        when(financialTransactionRepository.findFingerprintCandidates(
+                eq(organizationId), eq(accountId), eq(LocalDate.of(2026, 8, 18)),
+                eq(FinancialTransactionType.EXPENSE), any(BigDecimal.class)))
+                .thenReturn(List.of(possible));
+
+        OfxImportConfirmRequest request = new OfxImportConfirmRequest(
+                LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 31),
+                List.of("pix-credit-123:reversal"),
+                List.of("pix-credit-123:reversal"),
+                List.of());
+
+        var response = service.confirmImport(organizationId, accountId, request, ofxFile());
+
+        assertThat(response.imported()).isEqualTo(1);
+        assertThat(response.failed()).isZero();
+        verify(financialTransactionRepository).save(any(FinancialTransaction.class));
+    }
+
+    private FinancialTransaction existing(
+            String externalId, FinancialTransactionType type, String description, String amount) {
+        FinancialTransaction transaction = new FinancialTransaction();
+        transaction.setId(UUID.randomUUID());
+        transaction.setExternalId(externalId);
+        transaction.setType(type);
+        transaction.setExpectedAmount(new BigDecimal(amount));
+        transaction.setSettlementDate(LocalDate.of(2026, 8, 18));
+        transaction.setRawDescription(description);
+        return transaction;
+    }
+
+    private MockMultipartFile ofxFile() {
+        return new MockMultipartFile(
+                "file", "bradesco.ofx", "application/x-ofx",
+                minimalOfx().getBytes(StandardCharsets.UTF_8));
     }
 
     private String minimalOfx() {

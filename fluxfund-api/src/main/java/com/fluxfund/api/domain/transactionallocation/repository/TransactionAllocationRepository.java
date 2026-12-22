@@ -26,6 +26,8 @@ import com.fluxfund.api.domain.transactionallocation.TransactionAllocation;
 
 public interface TransactionAllocationRepository extends JpaRepository<TransactionAllocation, UUID> {
 
+    long countByOrganizationIdAndFinancialTransactionId(UUID organizationId, UUID financialTransactionId);
+
     Page<TransactionAllocation> findAllByOrganizationId(
             UUID organizationId,
             Pageable pageable);

@@ -36,6 +36,7 @@ public record FinancialTransactionResponse(
                 Integer installmentCount,
 
                 LocalDate purchaseDate,
+                LocalDate originalPurchaseDate,
                 LocalDate dueDate,
                 LocalDate settlementDate,
 

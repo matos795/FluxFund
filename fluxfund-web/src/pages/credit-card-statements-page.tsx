@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/select"
 import { useAccounts } from "@/features/accounts/hooks/use-accounts"
 import { CreateCreditCardStatementDialog } from "@/features/credit-card-statements/components/create-credit-card-statement-dialog"
+import { BradescoInstallmentRepairDialog } from "@/features/credit-card-statements/components/bradesco-installment-repair-dialog"
 import { CreditCardStatementsTable } from "@/features/credit-card-statements/components/credit-card-statements-table"
 import { creditCardStatementStatusLabels } from "@/features/credit-card-statements/credit-card-statement-labels"
 import type { CreditCardStatementStatus } from "@/features/credit-card-statements/credit-card-statement-types"
@@ -25,7 +26,7 @@ type StatusFilter = CreditCardStatementStatus | typeof ALL_STATUS
 
 export function CreditCardStatementsPage() {
 
-  const { canFinanceWrite } = usePermissions()
+  const { canFinanceWrite, canAdmin } = usePermissions()
 
   const [page, setPage] = useState(0)
   const [size, setSize] = useState(10)
@@ -57,6 +58,7 @@ export function CreditCardStatementsPage() {
         title="Cartões de crédito"
         description="Gerencie faturas e lance cada compra do cartão como uma despesa individual com categoria, alocação e anexos."
       >
+        {canAdmin && <BradescoInstallmentRepairDialog />}
         {canFinanceWrite && <CreateCreditCardStatementDialog />}
       </PageHeader>
 

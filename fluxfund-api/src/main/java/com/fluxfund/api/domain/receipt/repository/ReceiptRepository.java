@@ -21,6 +21,8 @@ import jakarta.persistence.LockModeType;
 public interface ReceiptRepository
         extends JpaRepository<Receipt, UUID> {
 
+    long countByOrganizationIdAndFinancialTransactionId(UUID organizationId, UUID financialTransactionId);
+
     Optional<Receipt> findByIdAndOrganizationId(
 
             UUID id,

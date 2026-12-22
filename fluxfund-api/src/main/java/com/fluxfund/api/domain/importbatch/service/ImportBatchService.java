@@ -19,6 +19,7 @@ import com.fluxfund.api.domain.financialtransaction.FinancialTransaction;
 import com.fluxfund.api.domain.financialtransaction.repository.FinancialTransactionRepository;
 import com.fluxfund.api.domain.importbatch.ImportBatch;
 import com.fluxfund.api.domain.importbatch.ImportBatchStatus;
+import com.fluxfund.api.domain.importbatch.ImportBatchSourceType;
 import com.fluxfund.api.domain.importbatch.ImportBatchUndoBlocker;
 import com.fluxfund.api.domain.importbatch.dto.ImportBatchResponse;
 import com.fluxfund.api.domain.importbatch.dto.ImportBatchUndoCheckResponse;
@@ -268,7 +269,8 @@ public class ImportBatchService {
                         ImportBatchUndoBlocker.CREDIT_CARD_PAYMENTS);
             }
 
-            if (creditCardStatementLinkCount > 0) {
+            if (creditCardStatementLinkCount > 0
+                    && batch.getSourceType() != ImportBatchSourceType.CREDIT_CARD_XLSX) {
 
                 blockers.add(
                         ImportBatchUndoBlocker.CREDIT_CARD_STATEMENT_LINKS);

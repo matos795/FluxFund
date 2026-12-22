@@ -12,9 +12,26 @@ import type {
   PayCreditCardStatementRequest,
   CreditCardStatementLibraryDocument,
   GetCreditCardStatementLibraryParams,
+  BradescoInstallmentRepairPreviewItem,
+  BradescoInstallmentRepairResponse,
 } from "./credit-card-statement-types"
 import type { FinancialTransaction } from "../financial-transactions/financial-transaction-types"
 import type { ImportProfile } from "@/utils/imports/import-profile"
+
+export async function previewBradescoInstallmentRepair() {
+  const response = await httpClient.get<BradescoInstallmentRepairPreviewItem[]>(
+    "/api/v1/credit-card-statements/admin/bradesco-installments/repair-preview",
+  )
+  return response.data
+}
+
+export async function executeBradescoInstallmentRepair(transactionIds: string[]) {
+  const response = await httpClient.post<BradescoInstallmentRepairResponse>(
+    "/api/v1/credit-card-statements/admin/bradesco-installments/repair",
+    { transactionIds },
+  )
+  return response.data
+}
 
 type GetCreditCardStatementsParams = {
   page?: number

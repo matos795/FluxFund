@@ -140,3 +140,28 @@ export type GetCreditCardStatementLibraryParams = {
   periodEndDate?: string
   filename?: string
 }
+
+export type BradescoInstallmentRepairPreviewItem = {
+  transactionId: string
+  creditCardStatementId: string
+  description: string
+  currentDate: string
+  proposedDate: string
+  installmentNumber: number
+  installmentCount: number
+  status: string
+  classified: boolean
+  allocationCount: number
+  attachmentCount: number
+  receiptCount: number
+  modified: boolean
+  safeToRepair: boolean
+  blockers: string[]
+}
+
+export type BradescoInstallmentRepairResponse = {
+  repairedCount: number
+  skippedCount: number
+  repairedTransactionIds: string[]
+  skippedTransactionIds: string[]
+}

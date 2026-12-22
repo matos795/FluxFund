@@ -1,6 +1,7 @@
 export type ImportBatchSourceType =
     | "OFX"
     | "CSV"
+    | "CREDIT_CARD_XLSX"
 
 export type ImportBatchStatus =
     | "ACTIVE"
