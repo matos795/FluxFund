@@ -8,6 +8,7 @@ public record OfxImportPreviewItem(
         LocalDate date,
         BigDecimal signedAmount,
         String description,
+        String documentNumber,
         OfxImportPreviewStatus status,
         boolean outsideSelectedPeriod,
         boolean selectedByDefault,

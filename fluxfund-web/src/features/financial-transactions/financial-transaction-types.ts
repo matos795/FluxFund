@@ -182,10 +182,11 @@ export type ImportOfxResponse = {
 }
 
 export type OfxImportPreviewExistingTransaction = {
-  id: string
+  id: string | null
   date: string
   signedAmount: number
   description: string
+  documentNumber: string | null
   externalId: string | null
 }
 
@@ -194,7 +195,8 @@ export type OfxImportPreviewItem = {
   date: string
   signedAmount: number
   description: string
-  status: "NEW" | "EXACT_DUPLICATE" | "POSSIBLE_DUPLICATE"
+  documentNumber: string | null
+  status: "NEW" | "EXACT_DUPLICATE" | "EXTERNAL_ID_COLLISION" | "POSSIBLE_DUPLICATE"
   outsideSelectedPeriod: boolean
   selectedByDefault: boolean
   suspicionReason: string | null
@@ -214,6 +216,7 @@ export type OfxImportConfirmRequest = {
   periodEnd: string
   selectedExternalIds: string[]
   confirmedPossibleDuplicateExternalIds: string[]
+  confirmedExternalIdCollisionExternalIds: string[]
   confirmedOutsidePeriodExternalIds: string[]
 }
 

@@ -9,5 +9,6 @@ public record OfxImportPreviewExistingTransaction(
         LocalDate date,
         BigDecimal signedAmount,
         String description,
+        String documentNumber,
         String externalId) {
 }

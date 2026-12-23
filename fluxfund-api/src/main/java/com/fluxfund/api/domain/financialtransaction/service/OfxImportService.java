@@ -2,12 +2,15 @@ package com.fluxfund.api.domain.financialtransaction.service;
 
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -90,7 +93,6 @@ public class OfxImportService {
                 LocalDate selectedEnd = periodEnd != null ? periodEnd : fileEnd;
                 validatePeriod(selectedStart, selectedEnd);
 
-                Set<String> seenExternalIds = new HashSet<>();
                 List<OfxImportPreviewItem> items = new ArrayList<>();
                 for (Transaction transaction : transactions) {
                         String externalId = normalizeExternalId(transaction);
@@ -100,8 +102,7 @@ public class OfxImportService {
                         }
                         items.add(buildPreviewItem(
                                         organizationId, accountId, transaction, externalId,
-                                        selectedStart, selectedEnd, seenExternalIds));
-                        seenExternalIds.add(externalId);
+                                        selectedStart, selectedEnd, items));
                 }
 
                 return new OfxImportPreviewResponse(
@@ -125,6 +126,7 @@ public class OfxImportService {
                 Map<String, TechnicalMovementType> technicalMovements = technicalMovementDetector.detect(transactions);
                 Set<String> selected = safeSet(request.selectedExternalIds());
                 Set<String> confirmedPossible = safeSet(request.confirmedPossibleDuplicateExternalIds());
+                Set<String> confirmedCollisions = safeSet(request.confirmedExternalIdCollisionExternalIds());
                 Set<String> confirmedOutside = safeSet(request.confirmedOutsidePeriodExternalIds());
 
                 ImportBatch importBatch = createImportBatch(organization, account, file);
@@ -132,7 +134,7 @@ public class OfxImportService {
                 int ignoredDuplicates = 0;
                 int failed = 0;
                 List<String> errors = new ArrayList<>();
-                Set<String> seenExternalIds = new HashSet<>();
+                List<OfxImportPreviewItem> seenItems = new ArrayList<>();
 
                 for (Transaction transaction : transactions) {
                         String externalId = normalizeExternalId(transaction);
@@ -140,7 +142,7 @@ public class OfxImportService {
                         try {
                                 OfxImportPreviewItem item = buildPreviewItem(
                                                 organizationId, accountId, transaction, externalId,
-                                                request.periodStart(), request.periodEnd(), seenExternalIds);
+                                                request.periodStart(), request.periodEnd(), seenItems);
                                 if (item.status() == OfxImportPreviewStatus.EXACT_DUPLICATE) {
                                         ignoredDuplicates++;
                                         continue;
@@ -149,6 +151,12 @@ public class OfxImportService {
                                                 && !confirmedPossible.contains(externalId)) {
                                         failed++;
                                         errors.add("Possível duplicata não confirmada: " + externalId);
+                                        continue;
+                                }
+                                if (item.status() == OfxImportPreviewStatus.EXTERNAL_ID_COLLISION
+                                                && !confirmedCollisions.contains(externalId)) {
+                                        failed++;
+                                        errors.add("Colisão de identificador bancário não confirmada: " + externalId);
                                         continue;
                                 }
                                 if (item.outsideSelectedPeriod() && !confirmedOutside.contains(externalId)) {
@@ -166,7 +174,7 @@ public class OfxImportService {
                                 financialTransaction.setImportBatch(importBatch);
                                 financialTransactionRepository.save(financialTransaction);
                                 imported++;
-                                seenExternalIds.add(externalId);
+                                seenItems.add(item);
                         } catch (Exception exception) {
                                 failed++;
                                 errors.add("Erro ao importar transação: " + exception.getMessage());
@@ -215,6 +223,7 @@ public class OfxImportService {
                 int ignoredDuplicates = 0;
                 int failed = 0;
                 List<String> errors = new ArrayList<>();
+                List<OfxImportPreviewItem> seenItems = new ArrayList<>();
 
                 try (InputStream inputStream = file.getInputStream()) {
                         AggregateUnmarshaller<ResponseEnvelope> unmarshaller = new AggregateUnmarshaller<>(
@@ -248,17 +257,6 @@ public class OfxImportService {
                                                 continue;
                                         }
 
-                                        boolean alreadyExists = financialTransactionRepository
-                                                        .existsByOrganizationIdAndAccountIdAndExternalId(
-                                                                        organizationId,
-                                                                        accountId,
-                                                                        externalId);
-
-                                        if (alreadyExists) {
-                                                ignoredDuplicates++;
-                                                continue;
-                                        }
-
                                         LocalDate transactionDate = settlementDate(ofxTransaction);
                                         OfxImportPreviewItem safetyCheck = buildPreviewItem(
                                                         organizationId,
@@ -267,11 +265,17 @@ public class OfxImportService {
                                                         externalId,
                                                         transactionDate,
                                                         transactionDate,
-                                                        Set.of());
+                                                        seenItems);
 
-                                        if (safetyCheck.status() == OfxImportPreviewStatus.POSSIBLE_DUPLICATE) {
+                                        if (safetyCheck.status() == OfxImportPreviewStatus.EXACT_DUPLICATE) {
+                                                ignoredDuplicates++;
+                                                continue;
+                                        }
+
+                                        if (safetyCheck.status() == OfxImportPreviewStatus.POSSIBLE_DUPLICATE
+                                                        || safetyCheck.status() == OfxImportPreviewStatus.EXTERNAL_ID_COLLISION) {
                                                 failed++;
-                                                errors.add("Possível duplicata não importada pelo fluxo legado: "
+                                                errors.add("Transação que exige confirmação não importada pelo fluxo legado: "
                                                                 + externalId
                                                                 + ". Use o preview para comparar e confirmar explicitamente.");
                                                 continue;
@@ -293,6 +297,7 @@ public class OfxImportService {
 
                                         financialTransactionRepository.save(financialTransaction);
                                         imported++;
+                                        seenItems.add(safetyCheck);
 
                                 } catch (Exception exception) {
                                         failed++;
@@ -356,7 +361,7 @@ public class OfxImportService {
                         String externalId,
                         LocalDate periodStart,
                         LocalDate periodEnd,
-                        Set<String> seenExternalIds) {
+                        List<OfxImportPreviewItem> seenItems) {
                 LocalDate date = settlementDate(transaction);
                 BigDecimal signedAmount = BigDecimal.valueOf(transaction.getAmount());
                 FinancialTransactionType type = signedAmount.signum() > 0
@@ -364,37 +369,68 @@ public class OfxImportService {
                                 : FinancialTransactionType.EXPENSE;
                 BigDecimal absoluteAmount = signedAmount.abs();
                 String description = buildDescription(transaction);
+                String documentNumber = transaction.getCheckNumber();
                 boolean outsidePeriod = date.isBefore(periodStart) || date.isAfter(periodEnd);
 
-                FinancialTransaction exact = financialTransactionRepository
-                                .findByOrganizationIdAndAccountIdAndExternalId(
-                                                organizationId, accountId, externalId)
+                List<OfxImportPreviewExistingTransaction> sameExternalId = new ArrayList<>(
+                                financialTransactionRepository
+                                                .findAllByOrganizationIdAndAccountIdAndExternalId(
+                                                                organizationId, accountId, externalId)
+                                                .stream()
+                                                .map(this::toExistingPreview)
+                                                .toList());
+                seenItems.stream()
+                                .filter(item -> externalId.equals(item.externalId()))
+                                .map(this::toExistingPreview)
+                                .forEach(sameExternalId::add);
+
+                OfxImportPreviewExistingTransaction exact = sameExternalId.stream()
+                                .filter(existing -> hasSameEconomicIdentity(
+                                                date, signedAmount, description, documentNumber, existing))
+                                .findFirst()
                                 .orElse(null);
-                if (exact != null || seenExternalIds.contains(externalId)) {
+                if (exact != null) {
                         return new OfxImportPreviewItem(
-                                        externalId, date, signedAmount, description,
+                                        externalId, date, signedAmount, description, documentNumber,
                                         OfxImportPreviewStatus.EXACT_DUPLICATE, outsidePeriod, false,
-                                        "Mesmo identificador externo (FITID)",
-                                        exact == null ? null : toExistingPreview(exact));
+                                        "Mesmo FITID e mesma identidade econômica",
+                                        exact);
+                }
+
+                if (!sameExternalId.isEmpty()) {
+                        return new OfxImportPreviewItem(
+                                        externalId, date, signedAmount, description, documentNumber,
+                                        OfxImportPreviewStatus.EXTERNAL_ID_COLLISION, outsidePeriod, false,
+                                        "Mesmo FITID, mas data, valor, descrição ou documento diferente",
+                                        sameExternalId.get(0));
                 }
 
                 FinancialTransaction possible = financialTransactionRepository
                                 .findFingerprintCandidates(
                                                 organizationId, accountId, date, type, absoluteAmount)
                                 .stream()
-                                .filter(candidate -> normalizeFingerprint(candidate.getRawDescription())
-                                                .equals(normalizeFingerprint(description)))
+                                .filter(candidate -> hasSameEconomicIdentity(
+                                                date, signedAmount, description, documentNumber,
+                                                toExistingPreview(candidate)))
                                 .findFirst().orElse(null);
-                if (possible != null) {
+                OfxImportPreviewExistingTransaction possiblePreview = possible == null
+                                ? seenItems.stream()
+                                                .filter(item -> !externalId.equals(item.externalId()))
+                                                .map(this::toExistingPreview)
+                                                .filter(existing -> hasSameEconomicIdentity(
+                                                                date, signedAmount, description, documentNumber, existing))
+                                                .findFirst().orElse(null)
+                                : toExistingPreview(possible);
+                if (possiblePreview != null) {
                         return new OfxImportPreviewItem(
-                                        externalId, date, signedAmount, description,
+                                        externalId, date, signedAmount, description, documentNumber,
                                         OfxImportPreviewStatus.POSSIBLE_DUPLICATE, outsidePeriod, false,
-                                        "Mesma conta, data efetiva, valor com sinal e descrição normalizada",
-                                        toExistingPreview(possible));
+                                        "FITID diferente, mas mesma data, valor, descrição e documento",
+                                        possiblePreview);
                 }
 
                 return new OfxImportPreviewItem(
-                                externalId, date, signedAmount, description,
+                                externalId, date, signedAmount, description, documentNumber,
                                 OfxImportPreviewStatus.NEW, outsidePeriod, !outsidePeriod,
                                 outsidePeriod ? "Fora do período selecionado" : null, null);
         }
@@ -406,7 +442,27 @@ public class OfxImportService {
                 if (transaction.getType() == FinancialTransactionType.EXPENSE) amount = amount.negate();
                 return new OfxImportPreviewExistingTransaction(
                                 transaction.getId(), transaction.getSettlementDate(), amount,
-                                transaction.getRawDescription(), transaction.getExternalId());
+                                transaction.getRawDescription(), transaction.getDocumentNumber(),
+                                transaction.getExternalId());
+        }
+
+        private OfxImportPreviewExistingTransaction toExistingPreview(OfxImportPreviewItem item) {
+                return new OfxImportPreviewExistingTransaction(
+                                null, item.date(), item.signedAmount(), item.description(),
+                                item.documentNumber(), item.externalId());
+        }
+
+        private boolean hasSameEconomicIdentity(
+                        LocalDate date,
+                        BigDecimal signedAmount,
+                        String description,
+                        String documentNumber,
+                        OfxImportPreviewExistingTransaction existing) {
+                return date.equals(existing.date())
+                                && signedAmount.compareTo(existing.signedAmount()) == 0
+                                && normalizeFingerprint(description).equals(normalizeFingerprint(existing.description()))
+                                && normalizeFingerprint(documentNumber)
+                                                .equals(normalizeFingerprint(existing.documentNumber()));
         }
 
         private String normalizeFingerprint(String value) {
@@ -513,6 +569,9 @@ public class OfxImportService {
                 financialTransaction.setImportedAt(LocalDateTime.now());
                 financialTransaction.setDocumentNumber(ofxTransaction.getCheckNumber());
                 financialTransaction.setExternalId(externalId);
+                financialTransaction.setImportIdentityKey(buildImportIdentityKey(
+                                externalId, settlementDate, amount, rawDescription,
+                                ofxTransaction.getCheckNumber()));
                 financialTransaction.setClassifiedAt(null);
 
                 return financialTransaction;
@@ -523,7 +582,28 @@ public class OfxImportService {
                         return null;
                 }
 
-                return transaction.getId().trim();
+                return transaction.getId();
+        }
+
+        private String buildImportIdentityKey(
+                        String externalId,
+                        LocalDate date,
+                        BigDecimal signedAmount,
+                        String description,
+                        String documentNumber) {
+                String canonicalIdentity = String.join("\u001f",
+                                externalId,
+                                date.toString(),
+                                signedAmount.stripTrailingZeros().toPlainString(),
+                                normalizeFingerprint(description),
+                                normalizeFingerprint(documentNumber));
+                try {
+                        return HexFormat.of().formatHex(
+                                        MessageDigest.getInstance("SHA-256")
+                                                        .digest(canonicalIdentity.getBytes(StandardCharsets.UTF_8)));
+                } catch (NoSuchAlgorithmException exception) {
+                        throw new IllegalStateException("SHA-256 is not available", exception);
+                }
         }
 
         private String buildDescription(

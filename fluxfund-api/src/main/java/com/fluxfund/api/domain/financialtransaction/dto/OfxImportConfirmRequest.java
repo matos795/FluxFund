@@ -10,5 +10,6 @@ public record OfxImportConfirmRequest(
         @NotNull LocalDate periodEnd,
         List<String> selectedExternalIds,
         List<String> confirmedPossibleDuplicateExternalIds,
+        List<String> confirmedExternalIdCollisionExternalIds,
         List<String> confirmedOutsidePeriodExternalIds) {
 }

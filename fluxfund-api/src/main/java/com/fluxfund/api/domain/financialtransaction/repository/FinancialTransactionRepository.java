@@ -988,7 +988,7 @@ findMonthlyCashFlow(
             UUID creditCardStatementId,
             String externalId);
 
-    Optional<FinancialTransaction> findByOrganizationIdAndAccountIdAndExternalId(
+    List<FinancialTransaction> findAllByOrganizationIdAndAccountIdAndExternalId(
             UUID organizationId,
             UUID accountId,
             String externalId);

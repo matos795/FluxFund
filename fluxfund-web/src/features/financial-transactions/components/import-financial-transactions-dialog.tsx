@@ -151,6 +151,7 @@ export function ImportFinancialTransactionsDialog() {
           periodEnd,
           selectedExternalIds,
           confirmedPossibleDuplicateExternalIds: selectedItems.filter((item) => item.status === "POSSIBLE_DUPLICATE").map((item) => item.externalId),
+          confirmedExternalIdCollisionExternalIds: selectedItems.filter((item) => item.status === "EXTERNAL_ID_COLLISION").map((item) => item.externalId),
           confirmedOutsidePeriodExternalIds: selectedItems.filter((item) => item.outsideSelectedPeriod).map((item) => item.externalId),
         } },
         {
@@ -340,16 +341,17 @@ export function ImportFinancialTransactionsDialog() {
                     <div>
                       <p className="text-sm font-medium">Prévia da importação</p>
                       <p className="text-xs text-muted-foreground">
-                        Marque apenas os lançamentos que deseja persistir. Possíveis duplicatas e itens fora do período começam desmarcados.
+                        Marque apenas os lançamentos que deseja persistir. Possíveis duplicatas, colisões de identificador e itens fora do período começam desmarcados.
                       </p>
                     </div>
                     <div className="max-h-72 space-y-2 overflow-auto">
-                      {preview.items.map((item) => {
+                      {preview.items.map((item, index) => {
                         const checked = selectedExternalIds.includes(item.externalId)
                         return (
-                          <label key={item.externalId} className={cn(
+                          <label key={`${item.externalId}-${item.date}-${index}`} className={cn(
                             "flex cursor-pointer gap-3 rounded-lg border p-3 text-xs",
                             item.status === "POSSIBLE_DUPLICATE" && "border-amber-500/60 bg-amber-500/5",
+                            item.status === "EXTERNAL_ID_COLLISION" && "border-orange-500/60 bg-orange-500/5",
                             item.outsideSelectedPeriod && "border-destructive/50 bg-destructive/5",
                             item.status === "EXACT_DUPLICATE" && "cursor-not-allowed opacity-60",
                           )}>
@@ -362,14 +364,17 @@ export function ImportFinancialTransactionsDialog() {
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap justify-between gap-2 font-medium">
                                 <span>{item.date} · {item.signedAmount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
-                                <span>{item.status === "NEW" ? "Novo" : item.status === "EXACT_DUPLICATE" ? "FITID já importado" : "Possível duplicata"}</span>
+                                <span>{item.status === "NEW" ? "Pronto para importar" : item.status === "EXACT_DUPLICATE" ? "Duplicata exata" : item.status === "EXTERNAL_ID_COLLISION" ? "Colisão de identificador bancário" : "Possível duplicata"}</span>
                               </div>
                               <p className="truncate">{item.description}</p>
+                              <p className="text-muted-foreground">FITID: {item.externalId} · Documento: {item.documentNumber || "-"}</p>
                               {item.outsideSelectedPeriod && <p className="text-destructive">Fora do período selecionado.</p>}
                               {item.existingTransaction && (
-                                <p className="mt-1 text-amber-700 dark:text-amber-300">
-                                  Existente: {item.existingTransaction.date} · {item.existingTransaction.signedAmount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · {item.existingTransaction.description} · ID {item.existingTransaction.externalId ?? "-"}
-                                </p>
+                                <div className="mt-2 grid gap-1 rounded-md bg-background/70 p-2 text-amber-700 dark:text-amber-300">
+                                  <p>Existente: {item.existingTransaction.date} · {item.existingTransaction.signedAmount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · {item.existingTransaction.description}</p>
+                                  <p>FITID existente: {item.existingTransaction.externalId ?? "-"} · Documento: {item.existingTransaction.documentNumber || "-"}</p>
+                                  <p>Novo: {item.date} · {item.signedAmount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · {item.description}</p>
+                                </div>
                               )}
                             </div>
                           </label>
