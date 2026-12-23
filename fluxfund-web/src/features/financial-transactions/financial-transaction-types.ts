@@ -331,3 +331,35 @@ export type TransactionClassificationPrefill = {
     recipientPartyId?: string
   }
 }
+export type TransactionClassificationUndoBlocker =
+  | "NOT_IMPORTED"
+  | "TECHNICAL_MOVEMENT"
+  | "NOT_CLASSIFIED"
+  | "ORIGINAL_STATE_UNAVAILABLE"
+  | "ATTACHMENTS"
+  | "RECEIPTS"
+  | "CREDIT_CARD_PAYMENT"
+  | "PAIRED_TRANSFER"
+  | "CREDIT_CARD_STATEMENT_LOCKED"
+
+export type ClassificationUndoCheck = {
+  transactionId: string
+  source: FinancialTransactionSource
+  rawDescription: string | null
+  currentDescription: string | null
+  allocationCount: number
+  financialCommitmentCount: number
+  attachmentCount: number
+  receiptCount: number
+  creditCardPaymentCount: number
+  pairedTransferCount: number
+  canUndo: boolean
+  blockers: TransactionClassificationUndoBlocker[]
+  willRemove: string[]
+  willPreserve: string[]
+}
+
+export type ClassificationUndoResponse = {
+  transactionId: string
+  removedAllocationCount: number
+}

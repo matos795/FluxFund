@@ -1,6 +1,6 @@
 import { httpClient } from "@/api/http-client"
 import type { PageResponse } from "@/types/page-response"
-import type { BulkCancelFinancialTransactionsResponse, ClassifyFinancialTransactionRequest, CreateAccountTransferRequest, CreateFinancialTransactionRequest, CreateTransactionAllocationRequest, FinancialTransaction, FinancialTransactionClassificationSuggestion, ImportCsvResponse, ImportOfxResponse, OfxImportConfirmRequest, OfxImportPreviewResponse, TransactionAllocation, TransferDirection, TransferMatchSuggestion, UpdateFinancialTransactionRequest, UpdateTransactionAllocationRequest } from "./financial-transaction-types"
+import type { BulkCancelFinancialTransactionsResponse, ClassificationUndoCheck, ClassificationUndoResponse, ClassifyFinancialTransactionRequest, CreateAccountTransferRequest, CreateFinancialTransactionRequest, CreateTransactionAllocationRequest, FinancialTransaction, FinancialTransactionClassificationSuggestion, ImportCsvResponse, ImportOfxResponse, OfxImportConfirmRequest, OfxImportPreviewResponse, TransactionAllocation, TransferDirection, TransferMatchSuggestion, UpdateFinancialTransactionRequest, UpdateTransactionAllocationRequest } from "./financial-transaction-types"
 import type { ImportProfile } from "@/utils/imports/import-profile"
 
 type GetFinancialTransactionsParams = {
@@ -263,6 +263,24 @@ export async function classifyFinancialTransaction({
 }) {
   const response = await httpClient.put<FinancialTransaction>(
     `/api/v1/financial-transactions/${transactionId}/classify`, data)
+
+  return response.data
+}
+
+export async function getClassificationUndoCheck(transactionId: string) {
+  const response = await httpClient.get<ClassificationUndoCheck>(
+    `/api/v1/financial-transactions/${transactionId}/classification/undo-check`,
+  )
+
+  return response.data
+}
+
+export async function undoFinancialTransactionClassification(
+  transactionId: string,
+) {
+  const response = await httpClient.post<ClassificationUndoResponse>(
+    `/api/v1/financial-transactions/${transactionId}/classification/undo`,
+  )
 
   return response.data
 }

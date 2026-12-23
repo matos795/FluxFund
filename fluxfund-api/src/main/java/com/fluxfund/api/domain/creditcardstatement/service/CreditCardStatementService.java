@@ -42,6 +42,7 @@ import com.fluxfund.api.domain.financialtransaction.dto.FinancialTransactionResp
 import com.fluxfund.api.domain.financialtransaction.mapper.FinancialTransactionMapper;
 import com.fluxfund.api.domain.financialtransaction.repository.FinancialTransactionRepository;
 import com.fluxfund.api.domain.financialtransaction.service.FinancialTransactionDocumentPolicyService;
+import com.fluxfund.api.domain.financialtransaction.service.FinancialTransactionClassificationSnapshotService;
 import com.fluxfund.api.domain.financialtransaction.service.FinancialTransactionService;
 import com.fluxfund.api.domain.organization.Organization;
 import com.fluxfund.api.domain.organization.repository.OrganizationRepository;
@@ -66,6 +67,7 @@ public class CreditCardStatementService {
         private final FinancialTransactionDocumentPolicyService documentPolicyService;
         private final CreditCardStatementPaymentRepository paymentRepository;
         private final CreditCardStatementCreditService creditService;
+        private final FinancialTransactionClassificationSnapshotService classificationSnapshotService;
 
         public CreditCardStatementResponse create(UUID organizationId, CreateCreditCardStatementRequest request) {
 
@@ -884,6 +886,8 @@ public class CreditCardStatementService {
                         throw new BusinessException(
                                         "Payment transaction must be unclassified before linking");
                 }
+
+                classificationSnapshotService.captureIfEligible(transaction);
 
                 transaction.setType(
                                 FinancialTransactionType.TRANSFER);

@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,6 +16,8 @@ import com.fluxfund.api.domain.creditcardstatement.CreditCardStatement;
 import com.fluxfund.api.domain.creditcardstatement.CreditCardStatementStatus;
 import com.fluxfund.api.domain.financialtransaction.FinancialTransactionStatus;
 import com.fluxfund.api.domain.report.projection.PendingCreditCardStatementProjection;
+
+import jakarta.persistence.LockModeType;
 
 public interface CreditCardStatementRepository extends JpaRepository<CreditCardStatement, UUID> {
 
@@ -41,6 +44,16 @@ public interface CreditCardStatementRepository extends JpaRepository<CreditCardS
   Optional<CreditCardStatement> findByIdAndOrganizationId(
       UUID id,
       UUID organizationId);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("""
+      select statement from CreditCardStatement statement
+      where statement.id = :id
+        and statement.organization.id = :organizationId
+      """)
+  Optional<CreditCardStatement> findByIdAndOrganizationIdForUpdate(
+      @Param("id") UUID id,
+      @Param("organizationId") UUID organizationId);
 
   @Query("""
       select statement

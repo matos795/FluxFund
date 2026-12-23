@@ -39,6 +39,7 @@ import com.fluxfund.api.domain.creditcardstatement.repository.CreditCardStatemen
 import com.fluxfund.api.domain.financialtransaction.FinancialTransaction;
 import com.fluxfund.api.domain.financialtransaction.repository.FinancialTransactionRepository;
 import com.fluxfund.api.domain.financialtransaction.service.FinancialTransactionDocumentPolicyService;
+import com.fluxfund.api.domain.financialtransaction.service.FinancialTransactionClassificationSnapshotService;
 import com.fluxfund.api.domain.financialtransaction.service.FinancialTransactionService;
 import com.fluxfund.api.domain.organization.Organization;
 import com.fluxfund.api.domain.organization.repository.OrganizationRepository;
@@ -76,6 +77,9 @@ class CreditCardStatementServiceTest {
 
         private CreditCardStatementService service;
 
+        @Mock
+        private FinancialTransactionClassificationSnapshotService classificationSnapshotService;
+
         private CreditCardStatementCreditService creditService;
 
         @BeforeEach
@@ -96,7 +100,8 @@ class CreditCardStatementServiceTest {
                                 organizationAccessService,
                                 documentPolicyService,
                                 paymentRepository,
-                                creditService);
+                                creditService,
+                                classificationSnapshotService);
         }
 
         @Test

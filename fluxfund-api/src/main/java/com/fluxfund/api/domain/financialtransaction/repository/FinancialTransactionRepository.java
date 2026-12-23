@@ -41,6 +41,22 @@ public interface FinancialTransactionRepository
             UUID id,
             UUID organizationId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select distinct transaction from FinancialTransaction transaction
+            left join fetch transaction.allocations allocation
+            left join fetch allocation.financialCommitment
+            where transaction.id = :id
+              and transaction.organization.id = :organizationId
+            """)
+    Optional<FinancialTransaction> findByIdAndOrganizationIdForUpdate(
+            @Param("id") UUID id,
+            @Param("organizationId") UUID organizationId);
+
+    long countByOrganizationIdAndTransferGroupId(
+            UUID organizationId,
+            UUID transferGroupId);
+
     boolean existsByOrganizationIdAndAccountIdAndExternalId(
             UUID organizationId,
             UUID accountId,

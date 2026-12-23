@@ -24,6 +24,10 @@ public interface AttachmentRepository extends JpaRepository<Attachment, UUID> {
             UUID id,
             UUID organizationId);
 
+    long countByOrganizationIdAndFinancialTransactionId(
+            UUID organizationId,
+            UUID financialTransactionId);
+
     @Query("""
             select a
             from Attachment a

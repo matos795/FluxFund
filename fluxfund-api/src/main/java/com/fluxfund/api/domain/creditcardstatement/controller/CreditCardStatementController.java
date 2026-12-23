@@ -29,6 +29,8 @@ import com.fluxfund.api.domain.creditcardstatement.dto.CreditCardStatementDocume
 import com.fluxfund.api.domain.creditcardstatement.dto.CreditCardStatementImportResponse;
 import com.fluxfund.api.domain.creditcardstatement.dto.CreditCardStatementLibraryResponse;
 import com.fluxfund.api.domain.creditcardstatement.dto.CreditCardStatementPaymentResponse;
+import com.fluxfund.api.domain.creditcardstatement.dto.CreditCardPaymentReversalCheckResponse;
+import com.fluxfund.api.domain.creditcardstatement.dto.CreditCardPaymentReversalResponse;
 import com.fluxfund.api.domain.creditcardstatement.dto.CreditCardStatementResponse;
 import com.fluxfund.api.domain.creditcardstatement.dto.LinkCreditCardStatementPaymentRequest;
 import com.fluxfund.api.domain.creditcardstatement.dto.PayCreditCardStatementRequest;
@@ -38,6 +40,8 @@ import com.fluxfund.api.domain.creditcardstatement.service.BradescoInstallmentRe
 import com.fluxfund.api.domain.creditcardstatement.service.CreditCardStatementOfxImportService;
 import com.fluxfund.api.domain.creditcardstatement.service.CreditCardStatementService;
 import com.fluxfund.api.domain.creditcardstatement.service.CreditCardStatementSpreadsheetImportService;
+import com.fluxfund.api.domain.creditcardstatement.service.CreditCardPaymentReversalService;
+import com.fluxfund.api.domain.creditcardstatement.service.CreditCardPaymentReversalType;
 import com.fluxfund.api.domain.financialtransaction.dto.FinancialTransactionResponse;
 import com.fluxfund.api.shared.importer.ImportProfile;
 
@@ -56,6 +60,7 @@ public class CreditCardStatementController {
         private final CreditCardStatementSpreadsheetImportService spreadsheetImportService;
         private final CreditCardStatementDocumentService documentService;
         private final BradescoInstallmentRepairService bradescoInstallmentRepairService;
+        private final CreditCardPaymentReversalService paymentReversalService;
 
         @GetMapping("/admin/bradesco-installments/repair-preview")
         public ResponseEntity<List<BradescoInstallmentRepairPreviewItem>> previewBradescoInstallmentRepair(
@@ -270,5 +275,26 @@ public class CreditCardStatementController {
                                                 organizationId,
                                                 statementId,
                                                 paymentId));
+        }
+        @GetMapping("/{statementId}/payments/{paymentId}/reversal-check")
+        public ResponseEntity<CreditCardPaymentReversalCheckResponse> checkPaymentReversal(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @PathVariable UUID statementId,
+                        @PathVariable UUID paymentId,
+                        @RequestParam CreditCardPaymentReversalType type) {
+
+                return ResponseEntity.ok(paymentReversalService.check(
+                                organizationId, statementId, paymentId, type));
+        }
+
+        @PostMapping("/{statementId}/payments/{paymentId}/reverse")
+        public ResponseEntity<CreditCardPaymentReversalResponse> reversePayment(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @PathVariable UUID statementId,
+                        @PathVariable UUID paymentId,
+                        @RequestParam CreditCardPaymentReversalType type) {
+
+                return ResponseEntity.ok(paymentReversalService.reverse(
+                                organizationId, statementId, paymentId, type));
         }
 }

@@ -8,6 +8,7 @@ import {
   Paperclip,
   Pencil,
   Trash2,
+  Undo2,
   WalletCards,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -32,6 +33,7 @@ import { TransactionWorkspaceDialog } from "./transaction-workspace-dialog"
 import { ConfirmActionDialog } from "@/components/layout/confirm-action-dialog"
 import { useFinancialTransaction } from "../hooks/use-financial-transaction"
 import { ReceiptDraftDialog } from "@/features/receipts/components/receipt-draft-dialog"
+import { UndoClassificationDialog } from "./undo-classification-dialog"
 
 type FinancialTransactionActionsProps = {
   transaction: FinancialTransaction
@@ -63,6 +65,8 @@ export function FinancialTransactionActions({
 
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelTransferDialogOpen, setCancelTransferDialogOpen] = useState(false)
+  const [undoClassificationDialogOpen, setUndoClassificationDialogOpen] =
+    useState(false)
 
   const [
     receiptDialogOpen,
@@ -111,6 +115,14 @@ export function FinancialTransactionActions({
     currentTransaction.type === "TRANSFER" &&
     currentTransaction.status !== "CANCELED" &&
     Boolean(currentTransaction.transferGroupId)
+
+  const canOfferClassificationUndo =
+    !isTechnicalMovement &&
+    currentTransaction.source !== "MANUAL" &&
+    currentTransaction.status !== "CANCELED" &&
+    (Boolean(currentTransaction.category) ||
+      Boolean(currentTransaction.classifiedAt) ||
+      currentTransaction.type === "TRANSFER")
 
   const canCreateTransactionReceipt =
     !isTechnicalMovement &&
@@ -240,6 +252,19 @@ export function FinancialTransactionActions({
             </DropdownMenuItem>
           )}
 
+          {canFinanceWrite && canOfferClassificationUndo && (
+            <DropdownMenuItem
+              className="text-destructive focus:text-destructive"
+              onSelect={(event) => {
+                event.preventDefault()
+                setUndoClassificationDialogOpen(true)
+              }}
+            >
+              <Undo2 className="mr-2 size-4" />
+              Desfazer classificação
+            </DropdownMenuItem>
+          )}
+
           {canFinanceWrite && canCancelAccountTransfer && (
             <DropdownMenuItem
               className="text-destructive focus:text-destructive"
@@ -329,6 +354,12 @@ export function FinancialTransactionActions({
         }
         open={cancelTransferDialogOpen}
         onOpenChange={setCancelTransferDialogOpen}
+      />
+
+      <UndoClassificationDialog
+        transaction={currentTransaction}
+        open={undoClassificationDialogOpen}
+        onOpenChange={setUndoClassificationDialogOpen}
       />
 
       <ConfirmActionDialog
