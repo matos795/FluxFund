@@ -71,6 +71,7 @@ export type FinancialTransaction = {
   installmentCount: number | null
 
   purchaseDate: string | null
+  originalPurchaseDate: string | null
   dueDate: string | null
   settlementDate: string | null
 
@@ -178,6 +179,45 @@ export type ImportOfxResponse = {
   failed: number
   errors: string[]
   importBatchId: string | null
+}
+
+export type OfxImportPreviewExistingTransaction = {
+  id: string | null
+  date: string
+  signedAmount: number
+  description: string
+  documentNumber: string | null
+  externalId: string | null
+}
+
+export type OfxImportPreviewItem = {
+  externalId: string
+  date: string
+  signedAmount: number
+  description: string
+  documentNumber: string | null
+  status: "NEW" | "EXACT_DUPLICATE" | "EXTERNAL_ID_COLLISION" | "POSSIBLE_DUPLICATE"
+  outsideSelectedPeriod: boolean
+  selectedByDefault: boolean
+  suspicionReason: string | null
+  existingTransaction: OfxImportPreviewExistingTransaction | null
+}
+
+export type OfxImportPreviewResponse = {
+  selectedPeriodStart: string
+  selectedPeriodEnd: string
+  filePeriodStart: string | null
+  filePeriodEnd: string | null
+  items: OfxImportPreviewItem[]
+}
+
+export type OfxImportConfirmRequest = {
+  periodStart: string
+  periodEnd: string
+  selectedExternalIds: string[]
+  confirmedPossibleDuplicateExternalIds: string[]
+  confirmedExternalIdCollisionExternalIds: string[]
+  confirmedOutsidePeriodExternalIds: string[]
 }
 
 export type ClassifyFinancialTransactionRequest = {

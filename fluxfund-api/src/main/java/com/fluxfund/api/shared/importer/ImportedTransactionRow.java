@@ -8,6 +8,16 @@ public record ImportedTransactionRow(
         String description,
         BigDecimal amount,
         String externalId,
-        String documentNumber
+        String documentNumber,
+        Integer installmentNumber,
+        Integer installmentCount
 ) {
+    public ImportedTransactionRow(
+            LocalDate date,
+            String description,
+            BigDecimal amount,
+            String externalId,
+            String documentNumber) {
+        this(date, description, amount, externalId, documentNumber, null, null);
+    }
 }

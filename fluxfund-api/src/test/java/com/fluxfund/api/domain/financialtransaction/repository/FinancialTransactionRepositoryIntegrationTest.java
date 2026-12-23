@@ -4,6 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,6 +18,9 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -48,6 +57,68 @@ class FinancialTransactionRepositoryIntegrationTest {
 
         @Autowired
         private FinancialTransactionRepository repository;
+
+        @Autowired
+        private TransactionTemplate transactionTemplate;
+
+        @Test
+        void shouldAllowSameFitidWhenImportIdentityIsMateriallyDifferent() {
+                Organization organization = createOrganization();
+                Account account = createAccount(organization);
+
+                repository.save(newOfxTransaction(organization, account, "N1015F", "identity-old",
+                                LocalDate.of(2026, 2, 3), "10.00", "Transferência antiga"));
+                repository.saveAndFlush(newOfxTransaction(organization, account, "N1015F", "identity-december",
+                                LocalDate.of(2026, 12, 10), "125.40", "Pagamento dezembro"));
+
+                assertThat(repository.findAllByOrganizationIdAndAccountIdAndExternalId(
+                                organization.getId(), account.getId(), "N1015F")).hasSize(2);
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        void shouldPreventTwoConcurrentImportsOfSameEconomicOperation() throws Exception {
+                var ids = transactionTemplate.execute(status -> {
+                        Organization organization = createOrganization();
+                        Account account = createAccount(organization);
+                        entityManager.flush();
+                        return List.of(organization.getId(), account.getId());
+                });
+                CyclicBarrier startTogether = new CyclicBarrier(2);
+                ExecutorService executor = Executors.newFixedThreadPool(2);
+                Callable<Boolean> importSameOperation = () -> {
+                        try {
+                                return transactionTemplate.execute(status -> {
+                                        Organization organization = entityManager.find(Organization.class, ids.get(0));
+                                        Account account = entityManager.find(Account.class, ids.get(1));
+                                        try {
+                                                startTogether.await();
+                                        } catch (Exception exception) {
+                                                throw new IllegalStateException(exception);
+                                        }
+                                        repository.saveAndFlush(newOfxTransaction(
+                                                        organization, account, "N1015F", "same-technical-identity",
+                                                        LocalDate.of(2026, 12, 10), "125.40", "Pagamento dezembro"));
+                                        return true;
+                                });
+                        } catch (RuntimeException exception) {
+                                return false;
+                        }
+                };
+
+                try {
+                        Future<Boolean> first = executor.submit(importSameOperation);
+                        Future<Boolean> second = executor.submit(importSameOperation);
+                        assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder(true, false);
+                } finally {
+                        executor.shutdownNow();
+                }
+
+                Integer persisted = transactionTemplate.execute(status ->
+                                repository.findAllByOrganizationIdAndAccountIdAndExternalId(
+                                                ids.get(0), ids.get(1), "N1015F").size());
+                assertThat(persisted).isEqualTo(1);
+        }
 
         @Test
         void shouldExcludeTechnicalMovementsFromEconomicMetricsButKeepBankMovement() {
@@ -248,5 +319,32 @@ class FinancialTransactionRepositoryIntegrationTest {
                 }
 
                 entityManager.persist(transaction);
+        }
+
+        private FinancialTransaction newOfxTransaction(
+                        Organization organization,
+                        Account account,
+                        String externalId,
+                        String importIdentityKey,
+                        LocalDate date,
+                        String amount,
+                        String description) {
+                FinancialTransaction transaction = new FinancialTransaction();
+                transaction.setOrganization(organization);
+                transaction.setAccount(account);
+                transaction.setType(FinancialTransactionType.EXPENSE);
+                transaction.setSource(FinancialTransactionSource.OFX);
+                transaction.setStatus(FinancialTransactionStatus.SETTLED);
+                transaction.setDueDate(date);
+                transaction.setSettlementDate(date);
+                transaction.setExpectedAmount(new BigDecimal(amount));
+                transaction.setSettledAmount(new BigDecimal(amount));
+                transaction.setInterestAmount(BigDecimal.ZERO);
+                transaction.setDiscountAmount(BigDecimal.ZERO);
+                transaction.setRawDescription(description);
+                transaction.setDescription("");
+                transaction.setExternalId(externalId);
+                transaction.setImportIdentityKey(importIdentityKey);
+                return transaction;
         }
 }

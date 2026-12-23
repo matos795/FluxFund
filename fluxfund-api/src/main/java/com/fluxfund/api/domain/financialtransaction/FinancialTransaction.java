@@ -52,6 +52,9 @@ public class FinancialTransaction extends BaseEntity {
     @Column(name = "external_id")
     private String externalId;
 
+    @Column(name = "import_identity_key", length = 64)
+    private String importIdentityKey;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "source", nullable = false)
     private FinancialTransactionSource source;
@@ -78,6 +81,9 @@ public class FinancialTransaction extends BaseEntity {
 
     @Column(name = "purchase_date")
     private LocalDate purchaseDate;
+
+    @Column(name = "original_purchase_date")
+    private LocalDate originalPurchaseDate;
 
     @Column(name = "due_date")
     private LocalDate dueDate;

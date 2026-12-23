@@ -20,6 +20,9 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.fluxfund.api.domain.creditcardstatement.CreditCardStatementStatus;
 import com.fluxfund.api.domain.creditcardstatement.dto.CreateCreditCardItemRequest;
+import com.fluxfund.api.domain.creditcardstatement.dto.BradescoInstallmentRepairPreviewItem;
+import com.fluxfund.api.domain.creditcardstatement.dto.BradescoInstallmentRepairRequest;
+import com.fluxfund.api.domain.creditcardstatement.dto.BradescoInstallmentRepairResponse;
 import com.fluxfund.api.domain.creditcardstatement.dto.CreateCreditCardStatementRequest;
 import com.fluxfund.api.domain.creditcardstatement.dto.CreditCardStatementDocumentFile;
 import com.fluxfund.api.domain.creditcardstatement.dto.CreditCardStatementDocumentResponse;
@@ -31,6 +34,7 @@ import com.fluxfund.api.domain.creditcardstatement.dto.LinkCreditCardStatementPa
 import com.fluxfund.api.domain.creditcardstatement.dto.PayCreditCardStatementRequest;
 import com.fluxfund.api.domain.creditcardstatement.dto.UpdateCreditCardStatementRequest;
 import com.fluxfund.api.domain.creditcardstatement.service.CreditCardStatementDocumentService;
+import com.fluxfund.api.domain.creditcardstatement.service.BradescoInstallmentRepairService;
 import com.fluxfund.api.domain.creditcardstatement.service.CreditCardStatementOfxImportService;
 import com.fluxfund.api.domain.creditcardstatement.service.CreditCardStatementService;
 import com.fluxfund.api.domain.creditcardstatement.service.CreditCardStatementSpreadsheetImportService;
@@ -51,6 +55,20 @@ public class CreditCardStatementController {
         private final CreditCardStatementOfxImportService ofxImportService;
         private final CreditCardStatementSpreadsheetImportService spreadsheetImportService;
         private final CreditCardStatementDocumentService documentService;
+        private final BradescoInstallmentRepairService bradescoInstallmentRepairService;
+
+        @GetMapping("/admin/bradesco-installments/repair-preview")
+        public ResponseEntity<List<BradescoInstallmentRepairPreviewItem>> previewBradescoInstallmentRepair(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId) {
+                return ResponseEntity.ok(bradescoInstallmentRepairService.preview(organizationId));
+        }
+
+        @PostMapping("/admin/bradesco-installments/repair")
+        public ResponseEntity<BradescoInstallmentRepairResponse> repairBradescoInstallments(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @RequestBody @Valid BradescoInstallmentRepairRequest request) {
+                return ResponseEntity.ok(bradescoInstallmentRepairService.execute(organizationId, request));
+        }
 
         @PostMapping
         public ResponseEntity<CreditCardStatementResponse> create(

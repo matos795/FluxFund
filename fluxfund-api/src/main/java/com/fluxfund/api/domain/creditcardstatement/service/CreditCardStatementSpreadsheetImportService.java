@@ -2,6 +2,7 @@ package com.fluxfund.api.domain.creditcardstatement.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -11,6 +12,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.fluxfund.api.domain.account.Account;
+import com.fluxfund.api.domain.audit.AuditAction;
+import com.fluxfund.api.domain.audit.AuditEntityType;
+import com.fluxfund.api.domain.audit.service.AuditLogService;
 import com.fluxfund.api.domain.creditcardstatement.CreditCardStatement;
 import com.fluxfund.api.domain.creditcardstatement.CreditCardStatementStatus;
 import com.fluxfund.api.domain.creditcardstatement.dto.CreditCardStatementImportResponse;
@@ -24,6 +28,10 @@ import com.fluxfund.api.domain.financialtransaction.TechnicalMovementType;
 import com.fluxfund.api.domain.financialtransaction.dto.FinancialTransactionResponse;
 import com.fluxfund.api.domain.financialtransaction.mapper.FinancialTransactionMapper;
 import com.fluxfund.api.domain.financialtransaction.repository.FinancialTransactionRepository;
+import com.fluxfund.api.domain.importbatch.ImportBatch;
+import com.fluxfund.api.domain.importbatch.ImportBatchSourceType;
+import com.fluxfund.api.domain.importbatch.ImportBatchStatus;
+import com.fluxfund.api.domain.importbatch.repository.ImportBatchRepository;
 import com.fluxfund.api.domain.organization.Organization;
 import com.fluxfund.api.security.OrganizationAccessService;
 import com.fluxfund.api.shared.exception.BusinessException;
@@ -42,6 +50,8 @@ public class CreditCardStatementSpreadsheetImportService {
     private final FinancialTransactionRepository financialTransactionRepository;
     private final OrganizationAccessService organizationAccessService;
     private final BradescoCreditCardXlsxParser bradescoParser;
+    private final ImportBatchRepository importBatchRepository;
+    private final AuditLogService auditLogService;
 
     public CreditCardStatementImportResponse importFile(
             UUID organizationId,
@@ -68,6 +78,7 @@ public class CreditCardStatementSpreadsheetImportService {
 
         Organization organization = statement.getOrganization();
         Account creditCardAccount = statement.getCreditCardAccount();
+        ImportBatch importBatch = createImportBatch(organization, creditCardAccount, profile, file);
 
         int imported = 0;
         int ignoredDuplicates = 0;
@@ -94,6 +105,8 @@ public class CreditCardStatementSpreadsheetImportService {
                         statement,
                         row);
 
+                transaction.setImportBatch(importBatch);
+
                 FinancialTransaction savedTransaction = financialTransactionRepository.save(transaction);
 
                 importedItems.add(FinancialTransactionMapper.toResponse(savedTransaction));
@@ -103,6 +116,19 @@ public class CreditCardStatementSpreadsheetImportService {
                 errors.add("Erro ao importar linha: " + exception.getMessage());
             }
         }
+
+        importBatch.setImportedCount(imported);
+        importBatch.setIgnoredDuplicatesCount(ignoredDuplicates);
+        importBatch.setFailedCount(failed);
+        importBatchRepository.save(importBatch);
+
+        auditLogService.record(
+                organizationId,
+                AuditEntityType.IMPORT_BATCH,
+                importBatch.getId(),
+                AuditAction.IMPORT_CREDIT_CARD_XLSX,
+                "Credit card XLSX batch %s imported into statement %s: imported=%d, duplicates=%d, failed=%d"
+                        .formatted(importBatch.getId(), statementId, imported, ignoredDuplicates, failed));
 
         return new CreditCardStatementImportResponse(
                 imported,
@@ -115,6 +141,35 @@ public class CreditCardStatementSpreadsheetImportService {
                 failed,
                 List.of(),
                 errors);
+    }
+
+    private ImportBatch createImportBatch(
+            Organization organization,
+            Account account,
+            ImportProfile profile,
+            MultipartFile file) {
+        ImportBatch batch = new ImportBatch();
+        batch.setOrganization(organization);
+        batch.setAccount(account);
+        batch.setSourceType(ImportBatchSourceType.CREDIT_CARD_XLSX);
+        batch.setImportProfile(profile.name());
+        batch.setOriginalFilename(resolveOriginalFilename(file));
+        batch.setStatus(ImportBatchStatus.ACTIVE);
+        batch.setImportedCount(0);
+        batch.setIgnoredDuplicatesCount(0);
+        batch.setFailedCount(0);
+        batch.setImportedAt(LocalDateTime.now());
+        return importBatchRepository.save(batch);
+    }
+
+    private String resolveOriginalFilename(MultipartFile file) {
+        String filename = file.getOriginalFilename();
+        if (filename == null || filename.isBlank()) {
+            return "fatura-bradesco.xlsx";
+        }
+        String sanitized = filename.replace("\\", "_").replace("/", "_")
+                .replace("\r", "_").replace("\n", "_").trim();
+        return sanitized.length() <= 255 ? sanitized : sanitized.substring(0, 250) + ".xlsx";
     }
 
     private FinancialTransaction createCreditCardItem(
@@ -144,9 +199,17 @@ public class CreditCardStatementSpreadsheetImportService {
         BigDecimal absoluteAmount = amount.abs();
         transaction.setStatus(FinancialTransactionStatus.SETTLED);
 
-        transaction.setPurchaseDate(row.date());
+        LocalDate originalPurchaseDate = row.date();
+        LocalDate effectiveDate = row.installmentNumber() == null
+                ? originalPurchaseDate
+                : originalPurchaseDate.plusMonths(row.installmentNumber() - 1L);
+
+        transaction.setOriginalPurchaseDate(originalPurchaseDate);
+        transaction.setPurchaseDate(effectiveDate);
         transaction.setDueDate(statement.getDueDate());
-        transaction.setSettlementDate(row.date());
+        transaction.setSettlementDate(effectiveDate);
+        transaction.setInstallmentNumber(row.installmentNumber());
+        transaction.setInstallmentCount(row.installmentCount());
         transaction.setExpectedAmount(absoluteAmount);
         transaction.setSettledAmount(absoluteAmount);
 

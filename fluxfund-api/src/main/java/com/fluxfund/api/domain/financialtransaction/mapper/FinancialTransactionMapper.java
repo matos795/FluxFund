@@ -68,6 +68,7 @@ public class FinancialTransactionMapper {
                 financialTransaction.getInstallmentNumber(),
                 financialTransaction.getInstallmentCount(),
                 financialTransaction.getPurchaseDate(),
+                financialTransaction.getOriginalPurchaseDate(),
                 financialTransaction.getDueDate(),
                 financialTransaction.getSettlementDate(),
                 financialTransaction.getExpectedAmount(),

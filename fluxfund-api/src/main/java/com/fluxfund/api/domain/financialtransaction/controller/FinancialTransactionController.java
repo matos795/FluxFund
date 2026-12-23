@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -37,6 +38,8 @@ import com.fluxfund.api.domain.financialtransaction.dto.CreateFinancialTransacti
 import com.fluxfund.api.domain.financialtransaction.dto.FinancialTransactionClassificationSuggestionResponse;
 import com.fluxfund.api.domain.financialtransaction.dto.FinancialTransactionResponse;
 import com.fluxfund.api.domain.financialtransaction.dto.ImportOfxResponse;
+import com.fluxfund.api.domain.financialtransaction.dto.OfxImportConfirmRequest;
+import com.fluxfund.api.domain.financialtransaction.dto.OfxImportPreviewResponse;
 import com.fluxfund.api.domain.financialtransaction.dto.TransferMatchSuggestionResponse;
 import com.fluxfund.api.domain.financialtransaction.dto.UpdateFinancialTransactionRequest;
 import com.fluxfund.api.domain.financialtransaction.export.FinancialTransactionExcelExportService;
@@ -212,6 +215,27 @@ public class FinancialTransactionController {
                         @RequestParam MultipartFile file) {
                 return ResponseEntity.ok(
                                 ofxImportService.importOfx(organizationId, accountId, file));
+        }
+
+        @PostMapping(value = "/import/ofx/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+        public ResponseEntity<OfxImportPreviewResponse> previewOfx(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @RequestParam UUID accountId,
+                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate periodStart,
+                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate periodEnd,
+                        @RequestParam MultipartFile file) {
+                return ResponseEntity.ok(ofxImportService.preview(
+                                organizationId, accountId, periodStart, periodEnd, file));
+        }
+
+        @PostMapping(value = "/import/ofx/confirm", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+        public ResponseEntity<ImportOfxResponse> confirmOfx(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @RequestParam UUID accountId,
+                        @RequestPart("request") @Valid OfxImportConfirmRequest request,
+                        @RequestPart("file") MultipartFile file) {
+                return ResponseEntity.ok(ofxImportService.confirmImport(
+                                organizationId, accountId, request, file));
         }
 
         @GetMapping("/{transactionId}/allocations")

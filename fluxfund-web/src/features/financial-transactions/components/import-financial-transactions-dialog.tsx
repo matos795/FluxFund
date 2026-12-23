@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
 import { FileSpreadsheet, Upload } from "lucide-react"
 import { toast } from "sonner"
+import { useMutation } from "@tanstack/react-query"
 
 import {
   AppDialogBody,
@@ -19,7 +20,8 @@ import { getApiErrorMessage } from "@/utils/api-error"
 import type { ImportProfile } from "@/utils/imports/import-profile"
 import { useAccounts } from "@/features/accounts/hooks/use-accounts"
 import { useImportCsvFile } from "../hooks/use-import-csv-file"
-import { useImportOfxFile } from "../hooks/use-import-ofx-file"
+import { confirmOfxImport, previewOfxFile } from "../financial-transaction-api"
+import type { OfxImportPreviewResponse } from "../financial-transaction-types"
 
 type ImportKind = "OFX_BANK_STATEMENT" | "MERCADO_PAGO_ACCOUNT_CSV"
 
@@ -56,16 +58,21 @@ export function ImportFinancialTransactionsDialog() {
     useState<ImportKind>("OFX_BANK_STATEMENT")
   const [accountId, setAccountId] = useState("")
   const [file, setFile] = useState<File | null>(null)
+  const [periodStart, setPeriodStart] = useState("")
+  const [periodEnd, setPeriodEnd] = useState("")
+  const [preview, setPreview] = useState<OfxImportPreviewResponse | null>(null)
+  const [selectedExternalIds, setSelectedExternalIds] = useState<string[]>([])
 
   const accountsQuery = useAccounts({ page: 0, size: 200 })
-  const importOfxFile = useImportOfxFile()
+  const previewOfxMutation = useMutation({ mutationFn: previewOfxFile })
+  const confirmOfxMutation = useMutation({ mutationFn: confirmOfxImport })
   const importCsvFile = useImportCsvFile()
 
   const selectedOption = importOptions.find(
     (option) => option.value === importKind,
   ) ?? importOptions[0]
 
-  const isImporting = importOfxFile.isPending || importCsvFile.isPending
+  const isImporting = previewOfxMutation.isPending || confirmOfxMutation.isPending || importCsvFile.isPending
 
   const bankAccounts = useMemo(() => {
     return (
@@ -87,11 +94,16 @@ export function ImportFinancialTransactionsDialog() {
     setImportKind("OFX_BANK_STATEMENT")
     setAccountId("")
     setFile(null)
+    setPeriodStart("")
+    setPeriodEnd("")
+    setPreview(null)
+    setSelectedExternalIds([])
   }
 
   function handleImportKindChange(value: string) {
     setImportKind(value as ImportKind)
     setFile(null)
+    setPreview(null)
   }
 
   function getCsvProfile(kind: ImportKind): ImportProfile {
@@ -116,11 +128,32 @@ export function ImportFinancialTransactionsDialog() {
     }
 
     if (importKind === "OFX_BANK_STATEMENT") {
-      importOfxFile.mutate(
-        {
-          accountId,
-          file,
-        },
+      if (!preview) {
+        previewOfxMutation.mutate(
+          { accountId, file, periodStart: periodStart || undefined, periodEnd: periodEnd || undefined },
+          {
+            onSuccess: (result) => {
+              setPreview(result)
+              setPeriodStart(result.selectedPeriodStart)
+              setPeriodEnd(result.selectedPeriodEnd)
+              setSelectedExternalIds(result.items.filter((item) => item.selectedByDefault).map((item) => item.externalId))
+            },
+            onError: (error) => toast.error(getApiErrorMessage(error, "Não foi possível gerar a prévia do OFX.")),
+          },
+        )
+        return
+      }
+
+      const selectedItems = preview.items.filter((item) => selectedExternalIds.includes(item.externalId))
+      confirmOfxMutation.mutate(
+        { accountId, file, request: {
+          periodStart,
+          periodEnd,
+          selectedExternalIds,
+          confirmedPossibleDuplicateExternalIds: selectedItems.filter((item) => item.status === "POSSIBLE_DUPLICATE").map((item) => item.externalId),
+          confirmedExternalIdCollisionExternalIds: selectedItems.filter((item) => item.status === "EXTERNAL_ID_COLLISION").map((item) => item.externalId),
+          confirmedOutsidePeriodExternalIds: selectedItems.filter((item) => item.outsideSelectedPeriod).map((item) => item.externalId),
+        } },
         {
           onSuccess: (response) => {
             toast.success(
@@ -137,10 +170,7 @@ export function ImportFinancialTransactionsDialog() {
           },
           onError: (error) => {
             toast.error(
-              getApiErrorMessage(
-                error,
-                "Não foi possível importar o arquivo OFX.",
-              ),
+              getApiErrorMessage(error, "Não foi possível confirmar a importação OFX."),
             )
           },
         },
@@ -254,7 +284,10 @@ export function ImportFinancialTransactionsDialog() {
                   placeholder="Selecione a conta"
                   searchPlaceholder="Buscar conta..."
                   emptyMessage="Nenhuma conta bancária encontrada."
-                  onChange={setAccountId}
+                  onChange={(value) => {
+                    setAccountId(value)
+                    setPreview(null)
+                  }}
                 />
 
                 <p className="text-xs text-muted-foreground">
@@ -272,6 +305,7 @@ export function ImportFinancialTransactionsDialog() {
                   accept={selectedOption.accept}
                   onChange={(event) => {
                     setFile(event.target.files?.[0] ?? null)
+                    setPreview(null)
                   }}
                 />
 
@@ -286,6 +320,71 @@ export function ImportFinancialTransactionsDialog() {
                 )}
               </div>
             </div>
+
+            {importKind === "OFX_BANK_STATEMENT" && (
+              <div className="space-y-4">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="ofxPeriodStart">Início do período pretendido</Label>
+                    <Input id="ofxPeriodStart" type="date" value={periodStart}
+                      onChange={(event) => { setPeriodStart(event.target.value); setPreview(null) }} />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="ofxPeriodEnd">Fim do período pretendido</Label>
+                    <Input id="ofxPeriodEnd" type="date" value={periodEnd}
+                      onChange={(event) => { setPeriodEnd(event.target.value); setPreview(null) }} />
+                  </div>
+                </div>
+
+                {preview && (
+                  <div className="space-y-3 rounded-xl border p-3">
+                    <div>
+                      <p className="text-sm font-medium">Prévia da importação</p>
+                      <p className="text-xs text-muted-foreground">
+                        Marque apenas os lançamentos que deseja persistir. Possíveis duplicatas, colisões de identificador e itens fora do período começam desmarcados.
+                      </p>
+                    </div>
+                    <div className="max-h-72 space-y-2 overflow-auto">
+                      {preview.items.map((item, index) => {
+                        const checked = selectedExternalIds.includes(item.externalId)
+                        return (
+                          <label key={`${item.externalId}-${item.date}-${index}`} className={cn(
+                            "flex cursor-pointer gap-3 rounded-lg border p-3 text-xs",
+                            item.status === "POSSIBLE_DUPLICATE" && "border-amber-500/60 bg-amber-500/5",
+                            item.status === "EXTERNAL_ID_COLLISION" && "border-orange-500/60 bg-orange-500/5",
+                            item.outsideSelectedPeriod && "border-destructive/50 bg-destructive/5",
+                            item.status === "EXACT_DUPLICATE" && "cursor-not-allowed opacity-60",
+                          )}>
+                            <input type="checkbox" className="mt-1" checked={checked}
+                              disabled={item.status === "EXACT_DUPLICATE"}
+                              onChange={(event) => setSelectedExternalIds((current) =>
+                                event.target.checked
+                                  ? [...current, item.externalId]
+                                  : current.filter((id) => id !== item.externalId))} />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap justify-between gap-2 font-medium">
+                                <span>{item.date} · {item.signedAmount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
+                                <span>{item.status === "NEW" ? "Pronto para importar" : item.status === "EXACT_DUPLICATE" ? "Duplicata exata" : item.status === "EXTERNAL_ID_COLLISION" ? "Colisão de identificador bancário" : "Possível duplicata"}</span>
+                              </div>
+                              <p className="truncate">{item.description}</p>
+                              <p className="text-muted-foreground">FITID: {item.externalId} · Documento: {item.documentNumber || "-"}</p>
+                              {item.outsideSelectedPeriod && <p className="text-destructive">Fora do período selecionado.</p>}
+                              {item.existingTransaction && (
+                                <div className="mt-2 grid gap-1 rounded-md bg-background/70 p-2 text-amber-700 dark:text-amber-300">
+                                  <p>Existente: {item.existingTransaction.date} · {item.existingTransaction.signedAmount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · {item.existingTransaction.description}</p>
+                                  <p>FITID existente: {item.existingTransaction.externalId ?? "-"} · Documento: {item.existingTransaction.documentNumber || "-"}</p>
+                                  <p>Novo: {item.date} · {item.signedAmount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} · {item.description}</p>
+                                </div>
+                              )}
+                            </div>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="rounded-xl border bg-muted/30 p-3 text-xs text-muted-foreground">
               As transações importadas entram no sistema como lançamentos
@@ -305,7 +404,7 @@ export function ImportFinancialTransactionsDialog() {
             </Button>
 
             <Button type="submit" disabled={isImporting}>
-              {isImporting ? "Importando..." : "Importar"}
+              {isImporting ? "Processando..." : importKind === "OFX_BANK_STATEMENT" && !preview ? "Gerar prévia" : "Importar selecionados"}
             </Button>
           </AppDialogFooter>
         </form>

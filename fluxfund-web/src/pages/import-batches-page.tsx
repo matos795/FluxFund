@@ -100,6 +100,10 @@ function getImportTypeLabel(
         return "OFX"
     }
 
+    if (batch.sourceType === "CREDIT_CARD_XLSX") {
+        return "XLSX • Fatura Bradesco"
+    }
+
     if (
         batch.importProfile ===
         "MERCADO_PAGO_ACCOUNT_CSV"
@@ -126,8 +130,7 @@ function ImportBatchCard({
 }) {
 
     const SourceIcon =
-        batch.sourceType ===
-            "CSV"
+        batch.sourceType === "CSV" || batch.sourceType === "CREDIT_CARD_XLSX"
             ? FileSpreadsheet
             : FileText
 
