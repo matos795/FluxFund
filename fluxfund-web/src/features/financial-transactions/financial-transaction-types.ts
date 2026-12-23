@@ -363,3 +363,16 @@ export type ClassificationUndoResponse = {
   transactionId: string
   removedAllocationCount: number
 }
+
+export type BulkClassificationUndoCheck = {
+  requestedCount: number
+  reversibleCount: number
+  blockedCount: number
+  items: ClassificationUndoCheck[]
+}
+
+export type BulkClassificationUndoResponse = {
+  undoneCount: number
+  removedAllocationCount: number
+  transactionIds: string[]
+}

@@ -1,6 +1,8 @@
 package com.fluxfund.api.domain.financialtransaction.service;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,6 +21,8 @@ import com.fluxfund.api.domain.financialtransaction.FinancialTransactionSource;
 import com.fluxfund.api.domain.financialtransaction.FinancialTransactionType;
 import com.fluxfund.api.domain.financialtransaction.dto.ClassificationUndoCheckResponse;
 import com.fluxfund.api.domain.financialtransaction.dto.ClassificationUndoResponse;
+import com.fluxfund.api.domain.financialtransaction.dto.BulkClassificationUndoCheckResponse;
+import com.fluxfund.api.domain.financialtransaction.dto.BulkClassificationUndoResponse;
 import com.fluxfund.api.domain.financialtransaction.repository.FinancialTransactionClassificationSnapshotRepository;
 import com.fluxfund.api.domain.financialtransaction.repository.FinancialTransactionRepository;
 import com.fluxfund.api.domain.receipt.repository.ReceiptRepository;
@@ -50,6 +54,22 @@ public class FinancialTransactionClassificationUndoService {
         return buildCheck(organizationId, transaction);
     }
 
+    public BulkClassificationUndoCheckResponse checkBulk(
+            UUID organizationId,
+            List<UUID> transactionIds) {
+        organizationAccessService.requireFinanceWriteAccess(organizationId);
+        List<UUID> normalizedIds = normalizeIds(transactionIds);
+        List<ClassificationUndoCheckResponse> items = normalizedIds.stream()
+                .map(transactionId -> transactionRepository
+                        .findByIdAndOrganizationId(transactionId, organizationId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Financial transaction not found")))
+                .map(transaction -> buildCheck(organizationId, transaction))
+                .toList();
+        int reversibleCount = (int) items.stream().filter(ClassificationUndoCheckResponse::canUndo).count();
+        return new BulkClassificationUndoCheckResponse(
+                items.size(), reversibleCount, items.size() - reversibleCount, items);
+    }
+
     @Transactional
     public ClassificationUndoResponse undo(UUID organizationId, UUID transactionId) {
         organizationAccessService.requireFinanceWriteAccess(organizationId);
@@ -61,6 +81,52 @@ public class FinancialTransactionClassificationUndoService {
             throw new BusinessException("Transaction classification cannot be undone. Blockers: " + check.blockers());
         }
 
+        return undoChecked(organizationId, transaction);
+    }
+
+    @Transactional
+    public BulkClassificationUndoResponse undoBulk(
+            UUID organizationId,
+            List<UUID> transactionIds) {
+        organizationAccessService.requireFinanceWriteAccess(organizationId);
+        List<UUID> normalizedIds = normalizeIds(transactionIds).stream()
+                .sorted(Comparator.naturalOrder())
+                .toList();
+        List<FinancialTransaction> transactions = normalizedIds.stream()
+                .map(transactionId -> transactionRepository
+                        .findByIdAndOrganizationIdForUpdate(transactionId, organizationId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Financial transaction not found")))
+                .toList();
+
+        List<ClassificationUndoCheckResponse> checks = transactions.stream()
+                .map(transaction -> buildCheck(organizationId, transaction))
+                .toList();
+        List<ClassificationUndoCheckResponse> blocked = checks.stream()
+                .filter(check -> !check.canUndo())
+                .toList();
+        if (!blocked.isEmpty()) {
+            String details = blocked.stream()
+                    .map(check -> check.transactionId() + "=" + check.blockers())
+                    .reduce((left, right) -> left + "; " + right)
+                    .orElse("");
+            throw new BusinessException(
+                    "No classification was undone because the confirmed set has blockers: " + details);
+        }
+
+        List<ClassificationUndoResponse> results = transactions.stream()
+                .map(transaction -> undoChecked(organizationId, transaction))
+                .toList();
+        int removedAllocationCount = results.stream()
+                .mapToInt(ClassificationUndoResponse::removedAllocationCount)
+                .sum();
+        return new BulkClassificationUndoResponse(
+                results.size(), removedAllocationCount, normalizedIds);
+    }
+
+    private ClassificationUndoResponse undoChecked(
+            UUID organizationId,
+            FinancialTransaction transaction) {
+        UUID transactionId = transaction.getId();
         var snapshot = snapshotRepository
                 .findByOrganizationIdAndFinancialTransactionId(organizationId, transactionId)
                 .orElseThrow(() -> new BusinessException("Original classification state is unavailable"));
@@ -82,6 +148,23 @@ public class FinancialTransactionClassificationUndoService {
                 AuditAction.UNDO_CLASSIFICATION,
                 "Financial transaction classification undone; removedAllocations=" + removedAllocations);
         return new ClassificationUndoResponse(transactionId, removedAllocations);
+    }
+
+    private List<UUID> normalizeIds(List<UUID> transactionIds) {
+        if (transactionIds == null || transactionIds.isEmpty()) {
+            throw new BusinessException("Select at least one transaction");
+        }
+        if (transactionIds.size() > 50) {
+            throw new BusinessException("You can undo at most 50 classifications at once");
+        }
+        if (transactionIds.stream().anyMatch(id -> id == null)) {
+            throw new BusinessException("Transaction identifiers cannot be null");
+        }
+        LinkedHashSet<UUID> distinctIds = new LinkedHashSet<>(transactionIds);
+        if (distinctIds.size() != transactionIds.size()) {
+            throw new BusinessException("The same transaction cannot be selected more than once");
+        }
+        return List.copyOf(distinctIds);
     }
 
     private ClassificationUndoCheckResponse buildCheck(UUID organizationId, FinancialTransaction transaction) {

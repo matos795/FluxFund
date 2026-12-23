@@ -17,7 +17,7 @@ import { needsFinancialTransactionClassification } from "@/features/financial-tr
 import { TransactionWorkspaceDialog } from "@/features/financial-transactions/components/transaction-workspace-dialog"
 import { ImportFinancialTransactionsDialog } from "@/features/financial-transactions/components/import-financial-transactions-dialog"
 import type { DateRangeValue } from "@/components/filters/date-range-presets"
-import { History, ListChecks, Trash2, X } from "lucide-react"
+import { History, ListChecks, Trash2, Undo2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useBulkCancelFinancialTransactions } from "@/features/financial-transactions/hooks/use-bulk-cancel-financial-transactions"
 import { getApiErrorMessage } from "@/utils/api-error"
@@ -25,6 +25,7 @@ import { toast } from "sonner"
 import { ConfirmActionDialog } from "@/components/layout/confirm-action-dialog"
 import type { FinancialTransaction } from "@/features/financial-transactions/financial-transaction-types"
 import { TransactionClassificationQueueDialog } from "@/features/financial-transactions/components/transaction-classification-queue-dialog"
+import { BulkUndoClassificationDialog } from "@/features/financial-transactions/components/bulk-undo-classification-dialog"
 
 
 const ALL_SETTLEMENT_DATE_PERIOD: DateRangeValue = {
@@ -102,6 +103,7 @@ export function TransactionsPage() {
 
   const [classificationQueueOpen, setClassificationQueueOpen] = useState(false)
   const [classificationQueue, setClassificationQueue] = useState<FinancialTransaction[]>([])
+  const [bulkUndoDialogOpen, setBulkUndoDialogOpen] = useState(false)
 
   const bulkCancelMutation =
     useBulkCancelFinancialTransactions()
@@ -480,6 +482,16 @@ export function TransactionsPage() {
 
             <Button
               type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setBulkUndoDialogOpen(true)}
+            >
+              <Undo2 className="mr-2 size-4" />
+              Desfazer classificação
+            </Button>
+
+            <Button
+              type="button"
               variant="default"
               size="sm"
               disabled={
@@ -671,6 +683,13 @@ export function TransactionsPage() {
 
           toast.success(`${classifiedCount} classificadas e ${skippedCount} puladas.`)
         }}
+      />
+
+      <BulkUndoClassificationDialog
+        open={bulkUndoDialogOpen}
+        transactionIds={Array.from(selectedTransactionIds)}
+        onOpenChange={setBulkUndoDialogOpen}
+        onComplete={clearSelection}
       />
     </div>
   )

@@ -32,6 +32,9 @@ import com.fluxfund.api.domain.financialtransaction.FinancialTransactionType;
 import com.fluxfund.api.domain.financialtransaction.TransferDirection;
 import com.fluxfund.api.domain.financialtransaction.dto.BulkCancelFinancialTransactionsRequest;
 import com.fluxfund.api.domain.financialtransaction.dto.BulkCancelFinancialTransactionsResponse;
+import com.fluxfund.api.domain.financialtransaction.dto.BulkClassificationUndoCheckResponse;
+import com.fluxfund.api.domain.financialtransaction.dto.BulkClassificationUndoRequest;
+import com.fluxfund.api.domain.financialtransaction.dto.BulkClassificationUndoResponse;
 import com.fluxfund.api.domain.financialtransaction.dto.ClassifyFinancialTransactionRequest;
 import com.fluxfund.api.domain.financialtransaction.dto.ClassificationUndoCheckResponse;
 import com.fluxfund.api.domain.financialtransaction.dto.ClassificationUndoResponse;
@@ -226,6 +229,24 @@ public class FinancialTransactionController {
                         @PathVariable UUID id) {
 
                 return ResponseEntity.ok(classificationUndoService.undo(organizationId, id));
+        }
+
+        @PostMapping("/classification/bulk-undo-check")
+        public ResponseEntity<BulkClassificationUndoCheckResponse> checkBulkClassificationUndo(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @RequestBody @Valid BulkClassificationUndoRequest request) {
+
+                return ResponseEntity.ok(
+                                classificationUndoService.checkBulk(organizationId, request.transactionIds()));
+        }
+
+        @PostMapping("/classification/bulk-undo")
+        public ResponseEntity<BulkClassificationUndoResponse> undoBulkClassification(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @RequestBody @Valid BulkClassificationUndoRequest request) {
+
+                return ResponseEntity.ok(
+                                classificationUndoService.undoBulk(organizationId, request.transactionIds()));
         }
 
         @PostMapping(value = "/import/ofx", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

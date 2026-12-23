@@ -1,6 +1,6 @@
 import { httpClient } from "@/api/http-client"
 import type { PageResponse } from "@/types/page-response"
-import type { BulkCancelFinancialTransactionsResponse, ClassificationUndoCheck, ClassificationUndoResponse, ClassifyFinancialTransactionRequest, CreateAccountTransferRequest, CreateFinancialTransactionRequest, CreateTransactionAllocationRequest, FinancialTransaction, FinancialTransactionClassificationSuggestion, ImportCsvResponse, ImportOfxResponse, OfxImportConfirmRequest, OfxImportPreviewResponse, TransactionAllocation, TransferDirection, TransferMatchSuggestion, UpdateFinancialTransactionRequest, UpdateTransactionAllocationRequest } from "./financial-transaction-types"
+import type { BulkCancelFinancialTransactionsResponse, BulkClassificationUndoCheck, BulkClassificationUndoResponse, ClassificationUndoCheck, ClassificationUndoResponse, ClassifyFinancialTransactionRequest, CreateAccountTransferRequest, CreateFinancialTransactionRequest, CreateTransactionAllocationRequest, FinancialTransaction, FinancialTransactionClassificationSuggestion, ImportCsvResponse, ImportOfxResponse, OfxImportConfirmRequest, OfxImportPreviewResponse, TransactionAllocation, TransferDirection, TransferMatchSuggestion, UpdateFinancialTransactionRequest, UpdateTransactionAllocationRequest } from "./financial-transaction-types"
 import type { ImportProfile } from "@/utils/imports/import-profile"
 
 type GetFinancialTransactionsParams = {
@@ -280,6 +280,26 @@ export async function undoFinancialTransactionClassification(
 ) {
   const response = await httpClient.post<ClassificationUndoResponse>(
     `/api/v1/financial-transactions/${transactionId}/classification/undo`,
+  )
+
+  return response.data
+}
+
+export async function getBulkClassificationUndoCheck(transactionIds: string[]) {
+  const response = await httpClient.post<BulkClassificationUndoCheck>(
+    "/api/v1/financial-transactions/classification/bulk-undo-check",
+    { transactionIds },
+  )
+
+  return response.data
+}
+
+export async function undoBulkFinancialTransactionClassifications(
+  transactionIds: string[],
+) {
+  const response = await httpClient.post<BulkClassificationUndoResponse>(
+    "/api/v1/financial-transactions/classification/bulk-undo",
+    { transactionIds },
   )
 
   return response.data

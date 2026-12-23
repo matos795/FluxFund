@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -95,15 +97,10 @@ class FinancialTransactionClassificationUndoServiceTest {
         FinancialTransaction transaction = importedTransaction(transactionId);
         transaction.setCategory(new Category());
         transaction.setClassifiedAt(LocalDateTime.now());
-        FinancialTransactionClassificationSnapshot snapshot =
-                FinancialTransactionClassificationSnapshot.capture(importedTransaction(transactionId));
-
         when(transactionRepository.findByIdAndOrganizationId(transactionId, organizationId))
                 .thenReturn(Optional.of(transaction));
         when(transactionRepository.findByIdAndOrganizationIdForUpdate(transactionId, organizationId))
                 .thenReturn(Optional.of(transaction));
-        when(snapshotRepository.findByOrganizationIdAndFinancialTransactionId(organizationId, transactionId))
-                .thenReturn(Optional.of(snapshot));
         when(snapshotRepository.existsByOrganizationIdAndFinancialTransactionId(organizationId, transactionId))
                 .thenReturn(true);
         when(attachmentRepository.countByOrganizationIdAndFinancialTransactionId(organizationId, transactionId))
@@ -116,6 +113,104 @@ class FinancialTransactionClassificationUndoServiceTest {
         assertThatThrownBy(() -> service.undo(organizationId, transactionId))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("cannot be undone");
+    }
+
+    @Test
+    void shouldPreviewEachTransactionAndKeepBlockedItemsExplicit() {
+        UUID organizationId = UUID.randomUUID();
+        UUID reversibleId = UUID.randomUUID();
+        UUID blockedId = UUID.randomUUID();
+        FinancialTransaction reversible = classifiedTransaction(reversibleId);
+        FinancialTransaction blocked = classifiedTransaction(blockedId);
+
+        when(transactionRepository.findByIdAndOrganizationId(reversibleId, organizationId))
+                .thenReturn(Optional.of(reversible));
+        when(transactionRepository.findByIdAndOrganizationId(blockedId, organizationId))
+                .thenReturn(Optional.of(blocked));
+        when(snapshotRepository.existsByOrganizationIdAndFinancialTransactionId(organizationId, reversibleId))
+                .thenReturn(true);
+        when(snapshotRepository.existsByOrganizationIdAndFinancialTransactionId(organizationId, blockedId))
+                .thenReturn(true);
+        when(receiptRepository.countByOrganizationIdAndFinancialTransactionId(any(), any()))
+                .thenAnswer(invocation -> blockedId.equals(invocation.getArgument(1)) ? 1L : 0L);
+
+        var preview = service.checkBulk(organizationId, List.of(reversibleId, blockedId));
+
+        assertThat(preview.requestedCount()).isEqualTo(2);
+        assertThat(preview.reversibleCount()).isEqualTo(1);
+        assertThat(preview.blockedCount()).isEqualTo(1);
+        assertThat(preview.items()).extracting(item -> item.transactionId())
+                .containsExactly(reversibleId, blockedId);
+        assertThat(preview.items().get(1).blockers())
+                .contains(TransactionClassificationUndoBlocker.RECEIPTS);
+    }
+
+    @Test
+    void shouldUndoBulkAtomicallyWhenEveryConfirmedTransactionIsStillReversible() {
+        UUID organizationId = UUID.randomUUID();
+        UUID firstId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID secondId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        FinancialTransaction first = classifiedTransaction(firstId);
+        FinancialTransaction second = classifiedTransaction(secondId);
+        var firstSnapshot = FinancialTransactionClassificationSnapshot.capture(importedTransaction(firstId));
+        var secondSnapshot = FinancialTransactionClassificationSnapshot.capture(importedTransaction(secondId));
+
+        when(transactionRepository.findByIdAndOrganizationIdForUpdate(firstId, organizationId))
+                .thenReturn(Optional.of(first));
+        when(transactionRepository.findByIdAndOrganizationIdForUpdate(secondId, organizationId))
+                .thenReturn(Optional.of(second));
+        when(snapshotRepository.existsByOrganizationIdAndFinancialTransactionId(organizationId, firstId))
+                .thenReturn(true);
+        when(snapshotRepository.existsByOrganizationIdAndFinancialTransactionId(organizationId, secondId))
+                .thenReturn(true);
+        when(snapshotRepository.findByOrganizationIdAndFinancialTransactionId(organizationId, firstId))
+                .thenReturn(Optional.of(firstSnapshot));
+        when(snapshotRepository.findByOrganizationIdAndFinancialTransactionId(organizationId, secondId))
+                .thenReturn(Optional.of(secondSnapshot));
+
+        var result = service.undoBulk(organizationId, List.of(secondId, firstId));
+
+        assertThat(result.undoneCount()).isEqualTo(2);
+        assertThat(result.transactionIds()).containsExactly(firstId, secondId);
+        assertThat(first.getClassifiedAt()).isNull();
+        assertThat(second.getClassifiedAt()).isNull();
+        verify(snapshotRepository).delete(firstSnapshot);
+        verify(snapshotRepository).delete(secondSnapshot);
+    }
+
+    @Test
+    void shouldNotChangeAnyTransactionWhenOneBulkItemBecameBlocked() {
+        UUID organizationId = UUID.randomUUID();
+        UUID firstId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID blockedId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        FinancialTransaction first = classifiedTransaction(firstId);
+        FinancialTransaction blocked = classifiedTransaction(blockedId);
+
+        when(transactionRepository.findByIdAndOrganizationIdForUpdate(firstId, organizationId))
+                .thenReturn(Optional.of(first));
+        when(transactionRepository.findByIdAndOrganizationIdForUpdate(blockedId, organizationId))
+                .thenReturn(Optional.of(blocked));
+        when(snapshotRepository.existsByOrganizationIdAndFinancialTransactionId(organizationId, firstId))
+                .thenReturn(true);
+        when(snapshotRepository.existsByOrganizationIdAndFinancialTransactionId(organizationId, blockedId))
+                .thenReturn(true);
+        when(attachmentRepository.countByOrganizationIdAndFinancialTransactionId(any(), any()))
+                .thenAnswer(invocation -> blockedId.equals(invocation.getArgument(1)) ? 1L : 0L);
+
+        assertThatThrownBy(() -> service.undoBulk(organizationId, List.of(firstId, blockedId)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining(blockedId.toString());
+
+        verify(transactionRepository, never()).saveAndFlush(any());
+        verify(snapshotRepository, never()).delete(any());
+        assertThat(first.getClassifiedAt()).isNotNull();
+    }
+
+    private FinancialTransaction classifiedTransaction(UUID id) {
+        FinancialTransaction transaction = importedTransaction(id);
+        transaction.setCategory(new Category());
+        transaction.setClassifiedAt(LocalDateTime.now());
+        return transaction;
     }
 
     private FinancialTransaction importedTransaction(UUID id) {
