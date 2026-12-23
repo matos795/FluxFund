@@ -18,10 +18,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import com.fluxfund.api.domain.attachment.AttachmentType;
 import com.fluxfund.api.domain.attachment.dto.AttachmentFile;
 import com.fluxfund.api.domain.attachment.dto.AttachmentResponse;
+import com.fluxfund.api.domain.attachment.dto.AttachmentLibraryItemResponse;
 import com.fluxfund.api.domain.attachment.service.AttachmentService;
 
 import lombok.RequiredArgsConstructor;
@@ -49,6 +52,15 @@ public class AttachmentController {
             @RequestHeader(ORGANIZATION_ID) UUID organizationId,
             @PathVariable UUID transactionId) {
         return service.findAllByTransaction(organizationId, transactionId);
+    }
+
+    @GetMapping("/api/v1/attachments")
+    public Page<AttachmentLibraryItemResponse> findLibrary(
+            @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+            @RequestParam(required = false) AttachmentType type,
+            @RequestParam(required = false) String search,
+            Pageable pageable) {
+        return service.findLibrary(organizationId, type, search, pageable);
     }
 
     @GetMapping("/api/v1/attachments/{attachmentId}/download")

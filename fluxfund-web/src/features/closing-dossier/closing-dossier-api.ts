@@ -5,6 +5,7 @@ import type {
   ClosingDossierPreview,
   ClosingDossierPreviewRequest,
 } from "./closing-dossier-types"
+import type { PageResponse } from "@/types/page-response"
 
 export async function previewClosingDossier(
   data: ClosingDossierPreviewRequest,
@@ -29,6 +30,44 @@ export async function exportClosingDossierPdf(
   )
 
   return response.data
+}
+
+export type ClosingDossierArchive = {
+  id: string
+  periodStartDate: string
+  periodEndDate: string
+  originalFilename: string
+  sizeBytes: number
+  accountCount: number
+  createdAt: string
+}
+
+export async function getClosingDossierArchives({
+  page = 0,
+  periodStart,
+  periodEnd,
+}: {
+  page?: number
+  periodStart?: string
+  periodEnd?: string
+}) {
+  const response = await httpClient.get<PageResponse<ClosingDossierArchive>>(
+    "/api/v1/closing-dossier-archives",
+    { params: { page, size: 10, periodStart: periodStart || undefined, periodEnd: periodEnd || undefined, sort: "createdAt,desc" } },
+  )
+  return response.data
+}
+
+export async function downloadClosingDossierArchive(archiveId: string) {
+  const response = await httpClient.get<Blob>(
+    `/api/v1/closing-dossier-archives/${archiveId}/download`,
+    { responseType: "blob" },
+  )
+  return response.data
+}
+
+export async function deleteClosingDossierArchive(archiveId: string) {
+  await httpClient.delete(`/api/v1/closing-dossier-archives/${archiveId}`)
 }
 
 export async function getClosingDossierExtraDocuments({

@@ -80,8 +80,7 @@ A meta não é atingir cobertura total antes de vender. A meta é criar uma **re
 ## Melhorias posteriores que não bloqueiam a primeira venda
 
 - persistir `suggestionKey` e refatorar a busca de sugestões históricas;
-- Biblioteca 2.0: Dossiês salvos, Recibos, anexos completos e melhor navegação;
-- central única de exportações PDF;
+- ampliar a Biblioteca 2.0 conforme surgirem novos tipos documentais;
 - mais gráficos nos relatórios gerenciais;
 - refinamento visual e de UX dos CRUDs;
 - ampliar CI/CD e testes end-to-end;

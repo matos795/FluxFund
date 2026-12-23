@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.fluxfund.api.domain.closingdossier.dto.ClosingDossierPreviewRequest;
 import com.fluxfund.api.domain.closingdossier.dto.ClosingDossierPreviewResponse;
 import com.fluxfund.api.domain.closingdossier.service.ClosingDossierExportService;
+import com.fluxfund.api.domain.closingdossier.service.ClosingDossierArchiveService;
 import com.fluxfund.api.domain.closingdossier.service.ClosingDossierService;
 
 import jakarta.validation.Valid;
@@ -30,6 +31,7 @@ public class ClosingDossierController {
 
     private final ClosingDossierService service;
     private final ClosingDossierExportService exportService;
+    private final ClosingDossierArchiveService archiveService;
 
     @PostMapping("/preview")
     public ResponseEntity<ClosingDossierPreviewResponse> preview(
@@ -46,6 +48,7 @@ public class ClosingDossierController {
             @Valid @RequestBody ClosingDossierPreviewRequest request) {
 
         byte[] pdf = exportService.export(organizationId, request);
+        archiveService.archive(organizationId, request, pdf);
 
         String filename = "dossie-fechamento-%s-a-%s.pdf"
                 .formatted(

@@ -13,10 +13,6 @@ import {
 } from "@/components/layout/page-header"
 
 import {
-    Badge,
-} from "@/components/ui/badge"
-
-import {
     Card,
     CardContent,
 } from "@/components/ui/card"
@@ -32,6 +28,9 @@ import {
     BankStatementLibrarySection,
 } from "@/features/bank-statement-documents/components/bank-statement-library-section"
 import { CreditCardStatementLibrarySection } from "@/features/credit-card-statements/components/credit-card-statement-library-section"
+import { AttachmentLibrarySection } from "@/features/attachments/components/attachment-library-section"
+import { ReceiptLibrarySection } from "@/features/receipts/components/receipt-library-section"
+import { ClosingDossierLibrarySection } from "@/features/closing-dossier/components/closing-dossier-library-section"
 
 export function DocumentsPage() {
     return (
@@ -53,7 +52,7 @@ export function DocumentsPage() {
                         </p>
 
                         <p className="mt-1 text-sm text-muted-foreground">
-                            Acesse extratos bancários e faturas de cartão em um só lugar. A biblioteca será ampliada gradualmente para anexos, recibos e documentos de fechamento.
+                            Acesse extratos, faturas, anexos, recibos e dossiês de fechamento em um só lugar.
                         </p>
                     </div>
                 </CardContent>
@@ -120,45 +119,31 @@ export function DocumentsPage() {
                     value="attachments"
                     className="mt-0"
                 >
-                    <ComingSoon
-                        icon={Paperclip}
-                        title="Anexos de transações"
-                        description="Aqui será possível consultar comprovantes, notas fiscais e outros arquivos vinculados às movimentações."
-                    />
+                    <AttachmentLibrarySection />
                 </TabsContent>
 
                 <TabsContent
                     value="receipts"
                     className="mt-0"
                 >
-                    <ComingSoon
-                        icon={ReceiptText}
-                        title="Recibos"
-                        description="A biblioteca poderá reunir os recibos emitidos e facilitar sua consulta."
-                    />
+                    <ReceiptLibrarySection />
                 </TabsContent>
 
                 <TabsContent
                     value="dossiers"
                     className="mt-0"
                 >
-                    <ComingSoon
-                        icon={Archive}
-                        title="Dossiês de fechamento"
-                        description="Fechamentos gerados poderão futuramente ser arquivados nesta área."
-                    />
+                    <ClosingDossierLibrarySection />
                 </TabsContent>
             </Tabs>
         </div>
     )
 }
-
 type DocumentTabProps = {
     value: string
     label: string
     icon: typeof FileText
 }
-
 function DocumentTab({
     value,
     label,
@@ -178,41 +163,5 @@ function DocumentTab({
             <Icon className="size-4" />
             {label}
         </TabsTrigger>
-    )
-}
-
-function ComingSoon({
-    icon: Icon,
-    title,
-    description,
-}: {
-    icon: typeof FileText
-    title: string
-    description: string
-}) {
-    return (
-        <Card>
-            <CardContent className="flex flex-col items-center justify-center gap-4 p-12 text-center">
-                <div className="flex size-14 items-center justify-center rounded-2xl bg-muted">
-                    <Icon className="size-6 text-muted-foreground" />
-                </div>
-
-                <div>
-                    <div className="flex items-center justify-center gap-2">
-                        <p className="font-semibold">
-                            {title}
-                        </p>
-
-                        <Badge variant="secondary">
-                            Em breve
-                        </Badge>
-                    </div>
-
-                    <p className="mt-2 max-w-xl text-sm text-muted-foreground">
-                        {description}
-                    </p>
-                </div>
-            </CardContent>
-        </Card>
     )
 }

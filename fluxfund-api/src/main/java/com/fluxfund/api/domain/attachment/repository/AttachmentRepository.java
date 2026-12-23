@@ -8,13 +8,14 @@ import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import com.fluxfund.api.domain.attachment.Attachment;
 import com.fluxfund.api.domain.attachment.dto.AttachmentCountByTransactionProjection;
+import com.fluxfund.api.domain.attachment.AttachmentType;
 
 public interface AttachmentRepository extends JpaRepository<Attachment, UUID> {
-
-    long countByOrganizationIdAndFinancialTransactionId(UUID organizationId, UUID financialTransactionId);
 
     List<Attachment> findAllByFinancialTransactionIdAndOrganizationIdOrderByUploadedAtDesc(
             UUID financialTransactionId,
@@ -23,6 +24,37 @@ public interface AttachmentRepository extends JpaRepository<Attachment, UUID> {
     Optional<Attachment> findByIdAndOrganizationId(
             UUID id,
             UUID organizationId);
+
+    @Query(
+            value = """
+                    select attachment
+                    from Attachment attachment
+                    join fetch attachment.financialTransaction transaction
+                    join fetch transaction.account account
+                    where attachment.organization.id = :organizationId
+                      and (:type is null or attachment.type = :type)
+                      and (:search is null
+                           or lower(attachment.originalFilename) like lower(concat('%', :search, '%'))
+                           or lower(transaction.description) like lower(concat('%', :search, '%'))
+                           or lower(account.name) like lower(concat('%', :search, '%')))
+                    """,
+            countQuery = """
+                    select count(attachment)
+                    from Attachment attachment
+                    join attachment.financialTransaction transaction
+                    join transaction.account account
+                    where attachment.organization.id = :organizationId
+                      and (:type is null or attachment.type = :type)
+                      and (:search is null
+                           or lower(attachment.originalFilename) like lower(concat('%', :search, '%'))
+                           or lower(transaction.description) like lower(concat('%', :search, '%'))
+                           or lower(account.name) like lower(concat('%', :search, '%')))
+                    """)
+    Page<Attachment> findLibrary(
+            @Param("organizationId") UUID organizationId,
+            @Param("type") AttachmentType type,
+            @Param("search") String search,
+            Pageable pageable);
 
     long countByOrganizationIdAndFinancialTransactionId(
             UUID organizationId,

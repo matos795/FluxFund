@@ -15,3 +15,11 @@ export type Attachment = {
   createdAt: string
   updatedAt: string | null
 }
+
+export type AttachmentLibraryItem = Attachment & {
+  transactionId: string
+  transactionDescription: string
+  transactionDate: string | null
+  accountId: string
+  accountName: string
+}
