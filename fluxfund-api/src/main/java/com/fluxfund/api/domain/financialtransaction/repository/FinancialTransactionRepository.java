@@ -57,10 +57,17 @@ public interface FinancialTransactionRepository
             UUID organizationId,
             UUID transferGroupId);
 
+    @Query("""
+            select (count(transaction) > 0) from FinancialTransaction transaction
+            where transaction.organization.id = :organizationId
+              and transaction.account.id = :accountId
+              and transaction.externalId = :externalId
+              and transaction.status <> com.fluxfund.api.domain.financialtransaction.FinancialTransactionStatus.CANCELED
+            """)
     boolean existsByOrganizationIdAndAccountIdAndExternalId(
-            UUID organizationId,
-            UUID accountId,
-            String externalId);
+            @Param("organizationId") UUID organizationId,
+            @Param("accountId") UUID accountId,
+            @Param("externalId") String externalId);
 
     @Query("""
             select transaction from FinancialTransaction transaction
@@ -69,6 +76,7 @@ public interface FinancialTransactionRepository
               and transaction.settlementDate = :settlementDate
               and transaction.type = :type
               and transaction.expectedAmount = :amount
+              and transaction.status <> com.fluxfund.api.domain.financialtransaction.FinancialTransactionStatus.CANCELED
             """)
     List<FinancialTransaction> findFingerprintCandidates(
             @Param("organizationId") UUID organizationId,
@@ -606,10 +614,17 @@ findMonthlyCashFlow(
             @Param("organizationId") UUID organizationId,
             @Param("statementId") UUID statementId);
 
+    @Query("""
+            select (count(transaction) > 0) from FinancialTransaction transaction
+            where transaction.organization.id = :organizationId
+              and transaction.creditCardStatement.id = :creditCardStatementId
+              and transaction.externalId = :externalId
+              and transaction.status <> com.fluxfund.api.domain.financialtransaction.FinancialTransactionStatus.CANCELED
+            """)
     boolean existsByOrganizationIdAndCreditCardStatementIdAndExternalId(
-            UUID organizationId,
-            UUID creditCardStatementId,
-            String externalId);
+            @Param("organizationId") UUID organizationId,
+            @Param("creditCardStatementId") UUID creditCardStatementId,
+            @Param("externalId") String externalId);
 
     @Query("""
             select ft
@@ -1004,10 +1019,18 @@ findMonthlyCashFlow(
             UUID creditCardStatementId,
             String externalId);
 
+    @Query("""
+            select transaction from FinancialTransaction transaction
+            where transaction.organization.id = :organizationId
+              and transaction.account.id = :accountId
+              and transaction.externalId = :externalId
+              and transaction.status <> com.fluxfund.api.domain.financialtransaction.FinancialTransactionStatus.CANCELED
+            order by transaction.createdAt desc
+            """)
     List<FinancialTransaction> findAllByOrganizationIdAndAccountIdAndExternalId(
-            UUID organizationId,
-            UUID accountId,
-            String externalId);
+            @Param("organizationId") UUID organizationId,
+            @Param("accountId") UUID accountId,
+            @Param("externalId") String externalId);
 
     @Query("""
             select coalesce(sum(
