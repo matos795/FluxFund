@@ -32,7 +32,12 @@ import com.fluxfund.api.domain.financialtransaction.FinancialTransactionType;
 import com.fluxfund.api.domain.financialtransaction.TransferDirection;
 import com.fluxfund.api.domain.financialtransaction.dto.BulkCancelFinancialTransactionsRequest;
 import com.fluxfund.api.domain.financialtransaction.dto.BulkCancelFinancialTransactionsResponse;
+import com.fluxfund.api.domain.financialtransaction.dto.BulkClassificationUndoCheckResponse;
+import com.fluxfund.api.domain.financialtransaction.dto.BulkClassificationUndoRequest;
+import com.fluxfund.api.domain.financialtransaction.dto.BulkClassificationUndoResponse;
 import com.fluxfund.api.domain.financialtransaction.dto.ClassifyFinancialTransactionRequest;
+import com.fluxfund.api.domain.financialtransaction.dto.ClassificationUndoCheckResponse;
+import com.fluxfund.api.domain.financialtransaction.dto.ClassificationUndoResponse;
 import com.fluxfund.api.domain.financialtransaction.dto.CreateAccountTransferRequest;
 import com.fluxfund.api.domain.financialtransaction.dto.CreateFinancialTransactionRequest;
 import com.fluxfund.api.domain.financialtransaction.dto.FinancialTransactionClassificationSuggestionResponse;
@@ -44,6 +49,7 @@ import com.fluxfund.api.domain.financialtransaction.dto.TransferMatchSuggestionR
 import com.fluxfund.api.domain.financialtransaction.dto.UpdateFinancialTransactionRequest;
 import com.fluxfund.api.domain.financialtransaction.export.FinancialTransactionExcelExportService;
 import com.fluxfund.api.domain.financialtransaction.service.FinancialTransactionCsvImportService;
+import com.fluxfund.api.domain.financialtransaction.service.FinancialTransactionClassificationUndoService;
 import com.fluxfund.api.domain.financialtransaction.service.FinancialTransactionService;
 import com.fluxfund.api.domain.financialtransaction.service.OfxImportService;
 import com.fluxfund.api.domain.transactionallocation.dto.CreateTransactionAllocationBatchRequest;
@@ -65,6 +71,7 @@ public class FinancialTransactionController {
         private final OfxImportService ofxImportService;
         private final FinancialTransactionExcelExportService excelExportService;
         private final FinancialTransactionCsvImportService csvImportService;
+        private final FinancialTransactionClassificationUndoService classificationUndoService;
 
         @PostMapping
         public ResponseEntity<FinancialTransactionResponse> create(
@@ -206,6 +213,40 @@ public class FinancialTransactionController {
 
                 return ResponseEntity.ok(
                                 service.classify(organizationId, id, request));
+        }
+
+        @GetMapping("/{id}/classification/undo-check")
+        public ResponseEntity<ClassificationUndoCheckResponse> checkClassificationUndo(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @PathVariable UUID id) {
+
+                return ResponseEntity.ok(classificationUndoService.check(organizationId, id));
+        }
+
+        @PostMapping("/{id}/classification/undo")
+        public ResponseEntity<ClassificationUndoResponse> undoClassification(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @PathVariable UUID id) {
+
+                return ResponseEntity.ok(classificationUndoService.undo(organizationId, id));
+        }
+
+        @PostMapping("/classification/bulk-undo-check")
+        public ResponseEntity<BulkClassificationUndoCheckResponse> checkBulkClassificationUndo(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @RequestBody @Valid BulkClassificationUndoRequest request) {
+
+                return ResponseEntity.ok(
+                                classificationUndoService.checkBulk(organizationId, request.transactionIds()));
+        }
+
+        @PostMapping("/classification/bulk-undo")
+        public ResponseEntity<BulkClassificationUndoResponse> undoBulkClassification(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @RequestBody @Valid BulkClassificationUndoRequest request) {
+
+                return ResponseEntity.ok(
+                                classificationUndoService.undoBulk(organizationId, request.transactionIds()));
         }
 
         @PostMapping(value = "/import/ofx", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

@@ -76,6 +76,49 @@ class FinancialTransactionRepositoryIntegrationTest {
         }
 
         @Test
+        void shouldIgnoreCanceledTransactionsWhenCheckingOfxDuplicatesAndReleaseImportIdentity() {
+                Organization organization = createOrganization();
+                Account account = createAccount(organization);
+                String identity = "same-canceled-identity";
+
+                FinancialTransaction canceled = newOfxTransaction(
+                                organization,
+                                account,
+                                "N1015F",
+                                identity,
+                                LocalDate.of(2026, 12, 10),
+                                "125.40",
+                                "Pagamento dezembro");
+                canceled.setStatus(FinancialTransactionStatus.CANCELED);
+                repository.saveAndFlush(canceled);
+
+                assertThat(repository.findAllByOrganizationIdAndAccountIdAndExternalId(
+                                organization.getId(), account.getId(), "N1015F")).isEmpty();
+                assertThat(repository.findFingerprintCandidates(
+                                organization.getId(),
+                                account.getId(),
+                                LocalDate.of(2026, 12, 10),
+                                FinancialTransactionType.EXPENSE,
+                                new BigDecimal("125.40"))).isEmpty();
+
+                FinancialTransaction reimported = newOfxTransaction(
+                                organization,
+                                account,
+                                "N1015F",
+                                identity,
+                                LocalDate.of(2026, 12, 10),
+                                "125.40",
+                                "Pagamento dezembro");
+
+                repository.saveAndFlush(reimported);
+
+                assertThat(repository.findAllByOrganizationIdAndAccountIdAndExternalId(
+                                organization.getId(), account.getId(), "N1015F"))
+                                .extracting(FinancialTransaction::getId)
+                                .containsExactly(reimported.getId());
+        }
+
+        @Test
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
         void shouldPreventTwoConcurrentImportsOfSameEconomicOperation() throws Exception {
                 var ids = transactionTemplate.execute(status -> {

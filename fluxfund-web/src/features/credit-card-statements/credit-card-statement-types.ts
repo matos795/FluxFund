@@ -165,3 +165,49 @@ export type BradescoInstallmentRepairResponse = {
   repairedTransactionIds: string[]
   skippedTransactionIds: string[]
 }
+
+export type CreditCardPaymentReversalType =
+  | "UNLINK_BANK_TRANSACTION"
+  | "UNDO_PAYMENT_REGISTRATION"
+  | "UNMARK_OPENING_BALANCE"
+
+export type CreditCardPaymentReversalBlocker =
+  | "PAYMENT_NOT_LINKED"
+  | "PAYMENT_NOT_OPENING_BALANCE"
+  | "MANUAL_TRANSACTION_REQUIRES_PAYMENT_UNDO"
+  | "IMPORTED_STATEMENT_PAYMENT"
+  | "ORIGINAL_TRANSACTION_STATE_UNAVAILABLE"
+  | "ATTACHMENTS"
+  | "RECEIPTS"
+  | "TRANSACTION_CHANGED"
+  | "SHARED_PAYMENT_TRANSACTION"
+
+export type CreditCardPaymentReversalCheck = {
+  statementId: string
+  paymentId: string
+  paymentTransactionId: string | null
+  type: CreditCardPaymentReversalType
+  paymentAmount: number
+  appliedAmount: number
+  advanceCreditAmount: number
+  projectedPaidAmount: number
+  projectedOutstandingAmount: number
+  attachmentCount: number
+  receiptCount: number
+  canReverse: boolean
+  blockers: CreditCardPaymentReversalBlocker[]
+  willReverse: string[]
+  willPreserve: string[]
+  expectedResult: string
+}
+
+export type CreditCardPaymentReversalResponse = {
+  statementId: string
+  paymentId: string
+  paymentTransactionId: string | null
+  type: CreditCardPaymentReversalType
+  paidAmountAfter: number
+  outstandingAmountAfter: number
+  removedAdvanceCreditAmount: number
+  statementStatusAfter: CreditCardStatementStatus
+}

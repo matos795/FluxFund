@@ -44,6 +44,9 @@ class FinancialTransactionServiceTest {
         @Mock
         private CreditCardStatementCreditService creditCardStatementCreditService;
 
+        @Mock
+        private FinancialTransactionClassificationSnapshotService classificationSnapshotService;
+
         @InjectMocks
         private FinancialTransactionService service;
 

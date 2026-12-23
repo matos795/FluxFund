@@ -331,7 +331,7 @@ Pode existir recibo da transação inteira ou de alocação específica. Backend
 
 # 11. Biblioteca de Documentos
 
-Biblioteca 1.0 já implementada.
+Biblioteca 2.0 implementada.
 
 Direção de navegação:
 
@@ -343,7 +343,7 @@ Recibos
 Dossiês
 ```
 
-## Biblioteca 2.0 — pós-venda
+## Biblioteca 2.0
 
 - Dossiês gerados salvos/acessíveis;
 - Recibos centralizados;
@@ -351,7 +351,9 @@ Dossiês
 - melhor navegação/filtros;
 - central de exportação dos PDFs existentes no sistema.
 
-Essas melhorias são importantes de UX, mas **não bloqueiam a primeira venda**.
+Toda nova exportação de Dossiê de Fechamento é arquivada automaticamente com período,
+contas e configuração de geração. Downloads e exclusões respeitam o tenant e as
+permissões financeiras. Recibos e anexos têm filtros e paginação na mesma Biblioteca.
 
 ---
 
@@ -693,9 +695,6 @@ Não usar consentimento genérico para todas as bases legais da LGPD. Textos jur
 
 ## P1 — após primeiros clientes / conforme necessidade
 
-- salvar Dossiês gerados na Biblioteca;
-- consolidar Recibos e anexos na Biblioteca;
-- central de exportações PDF;
 - ajustes descobertos pelo uso real.
 
 ## P2 — melhoria de produto

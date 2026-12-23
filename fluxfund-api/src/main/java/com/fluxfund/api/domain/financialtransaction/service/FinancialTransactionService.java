@@ -110,6 +110,7 @@ public class FinancialTransactionService {
         private final FinancialTransactionDocumentPolicyService documentPolicyService;
         private final FinancialCommitmentRepository financialCommitmentRepository;
         private final CreditCardStatementCreditService creditCardStatementCreditService;
+        private final FinancialTransactionClassificationSnapshotService classificationSnapshotService;
 
         private static final int CLASSIFICATION_HISTORY_LIMIT = 10;
         private static final int CLASSIFICATION_HISTORY_PAGE_SIZE = 250;
@@ -396,6 +397,8 @@ public class FinancialTransactionService {
                 validateCategoryMatchesTransactionType(request.type(), category);
 
                 validateCreditCardStatementAllowsChanges(financialTransaction);
+
+                classificationSnapshotService.captureIfEligible(financialTransaction);
 
                 financialTransaction.setType(request.type());
                 financialTransaction.setCategory(category);
@@ -1858,6 +1861,8 @@ public class FinancialTransactionService {
                         throw new BusinessException("Credit card accounts cannot be used in account transfers");
                 }
 
+                classificationSnapshotService.captureIfEligible(financialTransaction);
+
                 Map<UUID, BigDecimal> oldImpactByFund = toImpactByFund(
                                 financialTransaction.getAllocations());
 
@@ -2197,6 +2202,8 @@ public class FinancialTransactionService {
                         Account counterpartyAccount,
 
                         UUID transferGroupId) {
+
+                classificationSnapshotService.captureIfEligible(transaction);
 
                 BigDecimal amount = getSuggestionAmount(
                                 transaction);

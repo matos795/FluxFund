@@ -7,10 +7,13 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.fluxfund.api.domain.creditcardstatement.CreditCardStatementPayment;
+
+import jakarta.persistence.LockModeType;
 
 public interface CreditCardStatementPaymentRepository
     extends JpaRepository<CreditCardStatementPayment, UUID> {
@@ -42,6 +45,10 @@ public interface CreditCardStatementPaymentRepository
       UUID organizationId,
       UUID paymentTransactionId);
 
+  long countByOrganizationIdAndPaymentTransactionId(
+      UUID organizationId,
+      UUID paymentTransactionId);
+
   boolean existsByOrganizationIdAndStatementIdAndStatementExternalId(
       UUID organizationId,
       UUID statementId,
@@ -51,6 +58,20 @@ public interface CreditCardStatementPaymentRepository
       UUID id,
       UUID organizationId,
       UUID statementId);
+
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("""
+      select payment from CreditCardStatementPayment payment
+      left join fetch payment.paymentTransaction
+      left join fetch payment.paymentAccount
+      where payment.id = :id
+        and payment.organization.id = :organizationId
+        and payment.statement.id = :statementId
+      """)
+  Optional<CreditCardStatementPayment> findByIdAndOrganizationIdAndStatementIdForUpdate(
+      @Param("id") UUID id,
+      @Param("organizationId") UUID organizationId,
+      @Param("statementId") UUID statementId);
 
   long countByOrganizationIdAndStatementIdAndPaymentTransactionIsNull(
       UUID organizationId,

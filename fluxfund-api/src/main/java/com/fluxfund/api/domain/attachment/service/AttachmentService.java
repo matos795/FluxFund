@@ -11,11 +11,14 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import com.fluxfund.api.domain.attachment.Attachment;
 import com.fluxfund.api.domain.attachment.AttachmentType;
 import com.fluxfund.api.domain.attachment.dto.AttachmentFile;
 import com.fluxfund.api.domain.attachment.dto.AttachmentResponse;
+import com.fluxfund.api.domain.attachment.dto.AttachmentLibraryItemResponse;
 import com.fluxfund.api.domain.attachment.mapper.AttachmentMapper;
 import com.fluxfund.api.domain.attachment.repository.AttachmentRepository;
 import com.fluxfund.api.domain.audit.AuditAction;
@@ -137,6 +140,30 @@ public class AttachmentService {
                                 .stream()
                                 .map(AttachmentMapper::toResponse)
                                 .toList();
+        }
+
+        @Transactional(readOnly = true)
+        public Page<AttachmentLibraryItemResponse> findLibrary(
+                        UUID organizationId,
+                        AttachmentType type,
+                        String search,
+                        Pageable pageable) {
+                organizationAccessService.requireReadAccess(organizationId);
+                String normalizedSearch = search == null || search.isBlank() ? null : search.trim();
+                return attachmentRepository.findLibrary(
+                                organizationId, type, normalizedSearch, pageable)
+                                .map(attachment -> new AttachmentLibraryItemResponse(
+                                                attachment.getId(),
+                                                attachment.getType(),
+                                                attachment.getOriginalFilename(),
+                                                attachment.getContentType(),
+                                                attachment.getSizeBytes(),
+                                                attachment.getUploadedAt(),
+                                                attachment.getFinancialTransaction().getId(),
+                                                attachment.getFinancialTransaction().getDescription(),
+                                                attachment.getFinancialTransaction().getSettlementDate(),
+                                                attachment.getFinancialTransaction().getAccount().getId(),
+                                                attachment.getFinancialTransaction().getAccount().getName()));
         }
 
         @Transactional(readOnly = true)

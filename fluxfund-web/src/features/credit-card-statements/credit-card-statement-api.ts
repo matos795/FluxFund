@@ -14,6 +14,9 @@ import type {
   GetCreditCardStatementLibraryParams,
   BradescoInstallmentRepairPreviewItem,
   BradescoInstallmentRepairResponse,
+  CreditCardPaymentReversalCheck,
+  CreditCardPaymentReversalResponse,
+  CreditCardPaymentReversalType,
 } from "./credit-card-statement-types"
 import type { FinancialTransaction } from "../financial-transactions/financial-transaction-types"
 import type { ImportProfile } from "@/utils/imports/import-profile"
@@ -235,6 +238,33 @@ export async function markCreditCardStatementPaymentAsOpeningBalance(
 ) {
   const response = await httpClient.post<CreditCardStatementPayment>(
     `/api/v1/credit-card-statements/${statementId}/payments/${paymentId}/opening-balance`,
+  )
+
+  return response.data
+}
+
+export async function getCreditCardPaymentReversalCheck(
+  statementId: string,
+  paymentId: string,
+  type: CreditCardPaymentReversalType,
+) {
+  const response = await httpClient.get<CreditCardPaymentReversalCheck>(
+    `/api/v1/credit-card-statements/${statementId}/payments/${paymentId}/reversal-check`,
+    { params: { type } },
+  )
+
+  return response.data
+}
+
+export async function reverseCreditCardPayment(
+  statementId: string,
+  paymentId: string,
+  type: CreditCardPaymentReversalType,
+) {
+  const response = await httpClient.post<CreditCardPaymentReversalResponse>(
+    `/api/v1/credit-card-statements/${statementId}/payments/${paymentId}/reverse`,
+    undefined,
+    { params: { type } },
   )
 
   return response.data

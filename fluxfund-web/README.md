@@ -155,8 +155,7 @@ A geração permanece permissiva: pendências são avisos, não bloqueios absolu
 
 Não bloqueiam a primeira venda:
 
-- Biblioteca 2.0 com Dossiês salvos, Recibos e anexos completos;
-- central única de exportações PDF;
+- ampliar a Biblioteca 2.0 conforme surgirem novos tipos documentais;
 - mais gráficos nos relatórios que se beneficiem de leitura visual;
 - refinamento dos CRUDs;
 - filtros/ordenações extras nos relatórios apenas quando o uso real justificar;

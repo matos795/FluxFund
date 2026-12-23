@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   History,
   Link2,
+  Undo2,
+  Unlink,
 } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
@@ -25,12 +27,14 @@ import { formatCurrency, formatDate } from "@/utils/formatters"
 import type {
   CreditCardStatement,
   CreditCardStatementPayment,
+  CreditCardPaymentReversalType,
 } from "../credit-card-statement-types"
 import { useCreditCardPaymentLinkCandidates } from "../hooks/use-credit-card-payment-link-candidates"
 import { useCreditCardStatementPayments } from "../hooks/use-credit-card-statement-payments"
 import { useLinkCreditCardStatementPayment } from "../hooks/use-link-credit-card-statement-payment"
 import { useMarkCreditCardPaymentAsOpeningBalance } from "../hooks/use-mark-credit-card-payment-as-opening-balance"
 import { ConfirmActionDialog } from "@/components/layout/confirm-action-dialog"
+import { CreditCardPaymentReversalDialog } from "./credit-card-payment-reversal-dialog"
 
 type CreditCardStatementPaymentsDialogProps = {
   statement: CreditCardStatement
@@ -52,6 +56,10 @@ export function CreditCardStatementPaymentsDialog({
   const [paymentAccountId, setPaymentAccountId] = useState("")
   const [paymentTransactionId, setPaymentTransactionId] = useState("")
   const [paymentToMarkAsOpeningBalance, setPaymentToMarkAsOpeningBalance] = useState<CreditCardStatementPayment | null>(null)
+  const [paymentToReverse, setPaymentToReverse] =
+    useState<CreditCardStatementPayment | null>(null)
+  const [reversalType, setReversalType] =
+    useState<CreditCardPaymentReversalType | null>(null)
 
   const dialogOpen = open ?? internalOpen
   const setDialogOpen = onOpenChange ?? setInternalOpen
@@ -111,6 +119,21 @@ export function CreditCardStatementPaymentsDialog({
     setActivePaymentId(payment.id)
     setPaymentAccountId("")
     setPaymentTransactionId("")
+  }
+
+  function startReversal(
+    payment: CreditCardStatementPayment,
+    type: CreditCardPaymentReversalType,
+  ) {
+    setPaymentToReverse(payment)
+    setReversalType(type)
+  }
+
+  function closeReversal(open: boolean) {
+    if (!open) {
+      setPaymentToReverse(null)
+      setReversalType(null)
+    }
   }
 
   function handleLink() {
@@ -333,32 +356,75 @@ export function CreditCardStatementPaymentsDialog({
 
                     </div>
 
-                    {!payment.linked &&
-                      !payment.openingBalance &&
-                      canManage &&
-                      !isActive && (
+                    {canManage && !isActive && (
                         <div className="flex flex-wrap gap-2">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              setPaymentToMarkAsOpeningBalance(payment)
-                            }
-                          >
-                            <CalendarClock className="mr-2 size-4" />
-                            Anterior ao início
-                          </Button>
+                          {!payment.linked && !payment.openingBalance && (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  setPaymentToMarkAsOpeningBalance(payment)
+                                }
+                              >
+                                <CalendarClock className="mr-2 size-4" />
+                                Anterior ao início
+                              </Button>
 
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => startLink(payment)}
-                          >
-                            <Link2 className="mr-2 size-4" />
-                            Vincular saída bancária
-                          </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => startLink(payment)}
+                              >
+                                <Link2 className="mr-2 size-4" />
+                                Vincular saída bancária
+                              </Button>
+                            </>
+                          )}
+
+                          {payment.linked && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                startReversal(payment, "UNLINK_BANK_TRANSACTION")
+                              }
+                            >
+                              <Unlink className="mr-2 size-4" />
+                              Desvincular saída
+                            </Button>
+                          )}
+
+                          {payment.statementExternalId === null && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="destructive"
+                              onClick={() =>
+                                startReversal(payment, "UNDO_PAYMENT_REGISTRATION")
+                              }
+                            >
+                              <Undo2 className="mr-2 size-4" />
+                              Desfazer pagamento
+                            </Button>
+                          )}
+
+                          {payment.openingBalance && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                startReversal(payment, "UNMARK_OPENING_BALANCE")
+                              }
+                            >
+                              <Undo2 className="mr-2 size-4" />
+                              Desfazer anterior ao início
+                            </Button>
+                          )}
                         </div>
                       )}
                   </div>
@@ -542,6 +608,13 @@ export function CreditCardStatementPaymentsDialog({
         isPending={openingBalanceMutation.isPending}
         icon={<CalendarClock className="size-5" />}
         onConfirm={handleMarkAsOpeningBalance}
+      />
+
+      <CreditCardPaymentReversalDialog
+        statementId={statement.id}
+        payment={paymentToReverse}
+        type={reversalType}
+        onOpenChange={closeReversal}
       />
     </>
   )

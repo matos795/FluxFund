@@ -1,5 +1,6 @@
 import { httpClient } from "@/api/http-client"
-import type { Attachment, AttachmentType } from "./attachment-types"
+import type { PageResponse } from "@/types/page-response"
+import type { Attachment, AttachmentLibraryItem, AttachmentType } from "./attachment-types"
 
 export async function getTransactionAttachments(transactionId: string) {
   const response = await httpClient.get<Attachment[]>(
@@ -42,5 +43,25 @@ export async function downloadAttachment(attachmentId: string) {
     },
   )
 
+  return response.data
+}
+
+export async function getAttachmentLibrary({
+  page = 0,
+  size = 10,
+  type,
+  search,
+}: {
+  page?: number
+  size?: number
+  type?: AttachmentType
+  search?: string
+}) {
+  const response = await httpClient.get<PageResponse<AttachmentLibraryItem>>(
+    "/api/v1/attachments",
+    {
+      params: { page, size, type, search: search || undefined, sort: "uploadedAt,desc" },
+    },
+  )
   return response.data
 }
