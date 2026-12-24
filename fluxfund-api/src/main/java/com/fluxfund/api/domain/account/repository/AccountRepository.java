@@ -9,17 +9,28 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.fluxfund.api.domain.account.Account;
 import com.fluxfund.api.domain.report.projection.AccountCashFlowProjection;
 
+import jakarta.persistence.LockModeType;
+
 public interface AccountRepository extends JpaRepository<Account, UUID> {
 
     Page<Account> findAllByOrganizationIdAndActiveTrue(UUID organizationId, Pageable pageable);
 
     Optional<Account> findByIdAndOrganizationIdAndActiveTrue(UUID accountId, UUID organizationId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select account from Account account
+            where account.id = :accountId and account.organization.id = :organizationId and account.active = true
+            """)
+    Optional<Account> findActiveForImport(@Param("accountId") UUID accountId,
+            @Param("organizationId") UUID organizationId);
 
     Optional<Account> findByIdAndOrganizationId(UUID accountId, UUID organizationId);
 

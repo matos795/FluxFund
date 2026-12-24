@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -37,6 +38,8 @@ import com.fluxfund.api.security.OrganizationAccessService;
 import com.fluxfund.api.shared.exception.BusinessException;
 import com.fluxfund.api.shared.exception.ResourceNotFoundException;
 import com.fluxfund.api.shared.importer.ImportProfile;
+import com.fluxfund.api.shared.importer.FileImportPreview;
+import com.fluxfund.api.shared.importer.FileImportPreview.Status;
 import com.fluxfund.api.shared.importer.ImportedTransactionRow;
 
 import lombok.RequiredArgsConstructor;
@@ -53,28 +56,48 @@ public class CreditCardStatementSpreadsheetImportService {
     private final ImportBatchRepository importBatchRepository;
     private final AuditLogService auditLogService;
 
+    @Transactional(readOnly = true)
+    public FileImportPreview preview(UUID organizationId, UUID statementId, ImportProfile profile, MultipartFile file) {
+        organizationAccessService.requireFinanceWriteAccess(organizationId);
+        validateProfile(profile);
+        validateStatement(statementRepository.findByIdAndOrganizationId(statementId, organizationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Credit card statement not found")));
+        return buildPreview(organizationId, statementId, profile, file, bradescoParser.parse(file));
+    }
+
+    private FileImportPreview buildPreview(UUID organizationId, UUID statementId, ImportProfile profile, MultipartFile file,
+            List<ImportedTransactionRow> rows) {
+        var items = FileImportPreview.rows(rows, row ->
+                financialTransactionRepository.findByOrganizationIdAndCreditCardStatementIdAndExternalId(
+                        organizationId, statementId, row.externalId())
+                        .map(existing -> existing.getStatus() == FinancialTransactionStatus.CANCELED
+                                ? Status.REVIEW : Status.DUPLICATE)
+                        .orElse(Status.READY));
+        return FileImportPreview.create(organizationId, statementId, profile.name(), file, items, null);
+    }
+
     public CreditCardStatementImportResponse importFile(
             UUID organizationId,
             UUID statementId,
             ImportProfile profile,
             MultipartFile file) {
+        return importFile(organizationId, statementId, profile, file, null);
+    }
 
+    public CreditCardStatementImportResponse importFile(UUID organizationId, UUID statementId, ImportProfile profile,
+            MultipartFile file, FileImportPreview.Selection selection) {
         organizationAccessService.requireFinanceWriteAccess(organizationId);
-
-        if (profile != ImportProfile.BRADESCO_CREDIT_CARD_XLSX) {
-            throw new BusinessException("Perfil de importação inválido para fatura de cartão.");
-        }
+        validateProfile(profile);
 
         CreditCardStatement statement = statementRepository
-                .findByIdAndOrganizationId(statementId, organizationId)
+                .findByIdAndOrganizationIdForUpdate(statementId, organizationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Credit card statement not found"));
 
-        if (statement.getStatus() == CreditCardStatementStatus.PAID
-                || statement.getStatus() == CreditCardStatementStatus.CANCELED) {
-            throw new BusinessException("Cannot import items into paid or canceled statements");
-        }
+        validateStatement(statement);
 
         List<ImportedTransactionRow> rows = bradescoParser.parse(file);
+        Set<Integer> selected = selection == null ? null
+                : buildPreview(organizationId, statementId, profile, file, rows).validate(selection);
 
         Organization organization = statement.getOrganization();
         Account creditCardAccount = statement.getCreditCardAccount();
@@ -86,7 +109,9 @@ public class CreditCardStatementSpreadsheetImportService {
         List<String> errors = new ArrayList<>();
         List<FinancialTransactionResponse> importedItems = new ArrayList<>();
 
-        for (ImportedTransactionRow row : rows) {
+        for (int index = 0; index < rows.size(); index++) {
+            if (selected != null && !selected.contains(index)) continue;
+            ImportedTransactionRow row = rows.get(index);
             try {
                 boolean alreadyExists = financialTransactionRepository
                         .existsByOrganizationIdAndCreditCardStatementIdAndExternalId(
@@ -141,6 +166,19 @@ public class CreditCardStatementSpreadsheetImportService {
                 failed,
                 List.of(),
                 errors);
+    }
+
+    private void validateProfile(ImportProfile profile) {
+        if (profile != ImportProfile.BRADESCO_CREDIT_CARD_XLSX) {
+            throw new BusinessException("Perfil de importação inválido para fatura de cartão.");
+        }
+    }
+
+    private void validateStatement(CreditCardStatement statement) {
+        if (statement.getStatus() == CreditCardStatementStatus.PAID
+                || statement.getStatus() == CreditCardStatementStatus.CANCELED) {
+            throw new BusinessException("Cannot import items into paid or canceled statements");
+        }
     }
 
     private ImportBatch createImportBatch(

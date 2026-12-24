@@ -57,6 +57,7 @@ import com.fluxfund.api.domain.transactionallocation.dto.CreateTransactionAlloca
 import com.fluxfund.api.domain.transactionallocation.dto.TransactionAllocationResponse;
 import com.fluxfund.api.domain.transactionallocation.dto.UpdateTransactionAllocationRequest;
 import com.fluxfund.api.shared.importer.ImportProfile;
+import com.fluxfund.api.shared.importer.FileImportPreview;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -308,6 +309,26 @@ public class FinancialTransactionController {
                                                                 .build()
                                                                 .toString())
                                 .body(file);
+        }
+
+        @PostMapping(value = "/import/csv/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+        public ResponseEntity<FileImportPreview> previewCsv(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @RequestParam UUID accountId,
+                        @RequestParam ImportProfile profile,
+                        @RequestParam("file") MultipartFile file) {
+                return ResponseEntity.ok(csvImportService.preview(organizationId, accountId, profile, file));
+        }
+
+        @PostMapping(value = "/import/csv/confirm", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+        public ResponseEntity<ImportOfxResponse> confirmCsv(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @RequestParam UUID accountId,
+                        @RequestParam ImportProfile profile,
+                        @RequestParam("file") MultipartFile file,
+                        @RequestPart("selection") FileImportPreview.Selection selection) {
+                return ResponseEntity.ok(
+                                csvImportService.importCsv(organizationId, accountId, profile, file, selection));
         }
 
         @PostMapping(value = "/import/csv", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

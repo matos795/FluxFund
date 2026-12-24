@@ -15,6 +15,8 @@ import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { cn } from "@/lib/utils"
 import { getApiErrorMessage } from "@/utils/api-error"
+import { FileImportReview } from "@/components/imports/file-import-review"
+import { useFileImportReview } from "@/components/imports/use-file-import-review"
 import type { ImportProfile } from "@/utils/imports/import-profile"
 import type { CreditCardStatement } from "../credit-card-statement-types"
 import { useImportCreditCardStatementFile } from "../hooks/use-import-credit-card-statement-file"
@@ -79,15 +81,17 @@ export function ImportCreditCardStatementDialog({
 
     const importFileMutation = useImportCreditCardStatementFile()
     const importOfxMutation = useImportCreditCardStatementOfx()
+    const review = useFileImportReview()
 
     const canImport = statement.status === "OPEN" || statement.status === "CLOSED"
-    const isImporting = importFileMutation.isPending || importOfxMutation.isPending
+    const isImporting = importFileMutation.isPending || importOfxMutation.isPending || review.isPending
 
     const selectedOption =
         importOptions.find((option) => option.value === importKind) ??
         importOptions[0]
 
     function handleOpenChange(value: boolean) {
+        if (isImporting) return
         if (!value) {
             resetForm()
         }
@@ -98,34 +102,48 @@ export function ImportCreditCardStatementDialog({
     function resetForm() {
         setImportKind("BRADESCO_CREDIT_CARD_XLSX")
         setFile(null)
+        review.reset()
     }
 
     function handleImportKindChange(value: string) {
         setImportKind(value as CreditCardStatementImportKind)
         setFile(null)
+        review.reset()
     }
 
     function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
         event.preventDefault()
+        if (!canImport || isImporting) return
 
         if (!file) {
             toast.error("Selecione o arquivo da fatura.")
             return
         }
 
+        if (!review.preview) {
+            const isOfx = importKind === "CREDIT_CARD_OFX"
+            review.generate({
+                path: `/api/v1/credit-card-statements/${statement.id}/import/${isOfx ? "ofx" : "file"}`,
+                file,
+                params: isOfx ? undefined : { profile: importKind },
+            })
+            return
+        }
+        if (!review.selection) return
+
         if (importKind === "CREDIT_CARD_OFX") {
             importOfxMutation.mutate(
                 {
                     statementId: statement.id,
                     file,
+                    selection: review.selection,
                 },
                 {
                     onSuccess: (result) => {
                         toast.success(
                             `OFX importado: ${result.importedCount} despesas, ` +
-                            `${result.detectedPaymentCount} pagamentos atuais, ` +
-                            `${result.ignoredPreviousStatementPaymentCount} pagamentos da fatura anterior ignorados e ` +
-                            `${result.ignoredDuplicateCount} duplicados.`,
+                            `${result.detectedPaymentCount} pagamentos registrados e ` +
+                            `${result.reconciledPaymentCount} pagamentos conciliados.`,
                         )
 
                         if (result.reviewRequiredCount > 0) {
@@ -140,9 +158,11 @@ export function ImportCreditCardStatementDialog({
                             )
                         }
 
-                        handleOpenChange(false)
+                        resetForm()
+                        setDialogOpen(false)
                     },
                     onError: (error) => {
+                        review.reset()
                         toast.error(
                             getApiErrorMessage(
                                 error,
@@ -161,6 +181,7 @@ export function ImportCreditCardStatementDialog({
                 statementId: statement.id,
                 profile: importKind as ImportProfile,
                 file,
+                selection: review.selection,
             },
             {
                 onSuccess: (result) => {
@@ -172,9 +193,11 @@ export function ImportCreditCardStatementDialog({
                         toast.warning("Algumas linhas não foram importadas.")
                     }
 
-                    handleOpenChange(false)
+                    resetForm()
+                    setDialogOpen(false)
                 },
                 onError: (error) => {
+                    review.reset()
                     toast.error(
                         getApiErrorMessage(
                             error,
@@ -199,7 +222,7 @@ export function ImportCreditCardStatementDialog({
                 trigger
             )}
 
-            <AppDialogContent size="lg">
+            <AppDialogContent size={review.preview ? "full" : "lg"}>
                 <AppDialogHeader
                     icon={<Upload className="size-4 text-muted-foreground" />}
                     title="Importar fatura"
@@ -208,6 +231,7 @@ export function ImportCreditCardStatementDialog({
 
                 <form onSubmit={handleSubmit} className="contents">
                     <AppDialogBody className="space-y-5">
+                        <fieldset disabled={isImporting} className="min-w-0 space-y-5">
                         <div className="rounded-xl border bg-muted/40 p-3 text-sm">
                             <p className="font-medium">{statement.name}</p>
                             <p className="text-muted-foreground">
@@ -273,6 +297,7 @@ export function ImportCreditCardStatementDialog({
                                 accept={selectedOption.accept}
                                 onChange={(event) => {
                                     setFile(event.target.files?.[0] ?? null)
+                                    review.reset()
                                 }}
                             />
 
@@ -286,8 +311,16 @@ export function ImportCreditCardStatementDialog({
                                 </p>
                             )}
                         </div>
+                        </fieldset>
 
-                        <div className="rounded-xl border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground">
+                        {review.preview ? (
+                            <FileImportReview
+                                preview={review.preview}
+                                selected={review.selected}
+                                onChange={review.setSelected}
+                                disabled={isImporting}
+                            />
+                        ) : <div className="rounded-xl border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground">
                             {importKind === "CREDIT_CARD_OFX" ? (
                                 <>
                                     Compras, tarifas e juros entram como despesas da fatura.
@@ -302,7 +335,7 @@ export function ImportCreditCardStatementDialog({
                                     regra documental no workspace da transação.
                                 </>
                             )}
-                        </div>
+                        </div>}
                     </AppDialogBody>
 
                     <AppDialogFooter>
@@ -315,8 +348,8 @@ export function ImportCreditCardStatementDialog({
                             Cancelar
                         </Button>
 
-                        <Button type="submit" disabled={isImporting}>
-                            {isImporting ? "Importando..." : "Importar"}
+                        <Button type="submit" disabled={!canImport || isImporting || !file || Boolean(review.preview && !review.selection)}>
+                            {isImporting ? "Processando..." : review.preview ? "Importar selecionados" : "Gerar prévia"}
                         </Button>
                     </AppDialogFooter>
                 </form>

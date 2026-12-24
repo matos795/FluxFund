@@ -44,6 +44,7 @@ import com.fluxfund.api.domain.creditcardstatement.service.CreditCardPaymentReve
 import com.fluxfund.api.domain.creditcardstatement.service.CreditCardPaymentReversalType;
 import com.fluxfund.api.domain.financialtransaction.dto.FinancialTransactionResponse;
 import com.fluxfund.api.shared.importer.ImportProfile;
+import com.fluxfund.api.shared.importer.FileImportPreview;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -170,6 +171,24 @@ public class CreditCardStatementController {
                 return ResponseEntity.ok(service.findPayments(organizationId, id));
         }
 
+        @PostMapping(value = "/{id}/import/ofx/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+        public ResponseEntity<FileImportPreview> previewCardOfx(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @PathVariable UUID id,
+                        @RequestParam("file") MultipartFile file) {
+                return ResponseEntity.ok(ofxImportService.preview(organizationId, id, file));
+        }
+
+        @PostMapping(value = "/{id}/import/ofx/confirm", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+        public ResponseEntity<CreditCardStatementImportResponse> confirmCardOfx(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @PathVariable UUID id,
+                        @RequestParam("file") MultipartFile file,
+                        @RequestPart("selection") FileImportPreview.Selection selection) {
+                return ResponseEntity.status(HttpStatus.CREATED).body(
+                                ofxImportService.importOfx(organizationId, id, file, selection));
+        }
+
         @PostMapping({ "/{id}/import-ofx", "/{id}/import/ofx" })
         public ResponseEntity<CreditCardStatementImportResponse> importOfx(
                         @RequestHeader(ORGANIZATION_ID) UUID organizationId,
@@ -186,6 +205,26 @@ public class CreditCardStatementController {
                         @PathVariable UUID id) {
 
                 return ResponseEntity.ok(service.findItems(organizationId, id));
+        }
+
+        @PostMapping(value = "/{id}/import/file/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+        public ResponseEntity<FileImportPreview> previewSpreadsheet(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @PathVariable UUID id,
+                        @RequestParam ImportProfile profile,
+                        @RequestParam("file") MultipartFile file) {
+                return ResponseEntity.ok(spreadsheetImportService.preview(organizationId, id, profile, file));
+        }
+
+        @PostMapping(value = "/{id}/import/file/confirm", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+        public ResponseEntity<CreditCardStatementImportResponse> confirmSpreadsheet(
+                        @RequestHeader(ORGANIZATION_ID) UUID organizationId,
+                        @PathVariable UUID id,
+                        @RequestParam ImportProfile profile,
+                        @RequestParam("file") MultipartFile file,
+                        @RequestPart("selection") FileImportPreview.Selection selection) {
+                return ResponseEntity.status(HttpStatus.CREATED).body(
+                                spreadsheetImportService.importFile(organizationId, id, profile, file, selection));
         }
 
         @PostMapping(value = "/{id}/import/file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

@@ -23,6 +23,8 @@ import { useImportCsvFile } from "../hooks/use-import-csv-file"
 import { confirmOfxImport, previewOfxFile } from "../financial-transaction-api"
 import type { OfxImportPreviewResponse } from "../financial-transaction-types"
 import { OfxImportPreview } from "./ofx-import-preview"
+import { FileImportReview } from "@/components/imports/file-import-review"
+import { useFileImportReview } from "@/components/imports/use-file-import-review"
 
 type ImportKind = "OFX_BANK_STATEMENT" | "MERCADO_PAGO_ACCOUNT_CSV"
 
@@ -68,12 +70,15 @@ export function ImportFinancialTransactionsDialog() {
   const previewOfxMutation = useMutation({ mutationFn: previewOfxFile })
   const confirmOfxMutation = useMutation({ mutationFn: confirmOfxImport })
   const importCsvFile = useImportCsvFile()
+  const csvReview = useFileImportReview()
 
   const selectedOption = importOptions.find(
     (option) => option.value === importKind,
   ) ?? importOptions[0]
 
-  const isImporting = previewOfxMutation.isPending || confirmOfxMutation.isPending || importCsvFile.isPending
+  const isImporting = previewOfxMutation.isPending || confirmOfxMutation.isPending
+    || importCsvFile.isPending || csvReview.isPending
+  const hasPreview = Boolean(preview || csvReview.preview)
 
   const bankAccounts = useMemo(() => {
     return (
@@ -84,6 +89,7 @@ export function ImportFinancialTransactionsDialog() {
   }, [accountsQuery.data?.content])
 
   function handleOpenChange(value: boolean) {
+    if (!value && isImporting) return
     if (!value) {
       resetForm()
     }
@@ -99,12 +105,14 @@ export function ImportFinancialTransactionsDialog() {
     setPeriodEnd("")
     setPreview(null)
     setSelectedExternalIds([])
+    csvReview.reset()
   }
 
   function handleImportKindChange(value: string) {
     setImportKind(value as ImportKind)
     setFile(null)
     setPreview(null)
+    csvReview.reset()
   }
 
   function getCsvProfile(kind: ImportKind): ImportProfile {
@@ -117,6 +125,7 @@ export function ImportFinancialTransactionsDialog() {
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (isImporting) return
 
     if (!accountId) {
       toast.error("Selecione a conta do extrato.")
@@ -167,7 +176,8 @@ export function ImportFinancialTransactionsDialog() {
               )
             }
 
-            handleOpenChange(false)
+            resetForm()
+            setOpen(false)
           },
           onError: (error) => {
             toast.error(
@@ -180,11 +190,23 @@ export function ImportFinancialTransactionsDialog() {
       return
     }
 
+    const profile = getCsvProfile(importKind)
+    if (!csvReview.preview) {
+      csvReview.generate({
+        path: "/api/v1/financial-transactions/import/csv",
+        file,
+        params: { accountId, profile },
+      })
+      return
+    }
+    if (!csvReview.selection) return
+
     importCsvFile.mutate(
       {
         accountId,
-        profile: getCsvProfile(importKind),
+        profile,
         file,
+        selection: csvReview.selection,
       },
       {
         onSuccess: (response) => {
@@ -196,9 +218,11 @@ export function ImportFinancialTransactionsDialog() {
             toast.warning(`${response.failed} linhas falharam na importação.`)
           }
 
-          handleOpenChange(false)
+          resetForm()
+          setOpen(false)
         },
         onError: (error) => {
+          csvReview.reset()
           toast.error(
             getApiErrorMessage(error, "Não foi possível importar o CSV."),
           )
@@ -216,7 +240,7 @@ export function ImportFinancialTransactionsDialog() {
         </Button>
       </DialogTrigger>
 
-      <AppDialogContent size={preview ? "full" : "lg"}>
+      <AppDialogContent size={hasPreview ? "full" : "lg"}>
         <AppDialogHeader
           icon={<Upload className="size-4 text-muted-foreground" />}
           title="Importar extrato"
@@ -225,6 +249,7 @@ export function ImportFinancialTransactionsDialog() {
 
         <form onSubmit={handleSubmit} className="contents">
           <AppDialogBody className="space-y-5">
+            <fieldset disabled={isImporting} className="min-w-0 space-y-5">
             <div className="space-y-3">
               <Label>Tipo de importação</Label>
 
@@ -276,6 +301,7 @@ export function ImportFinancialTransactionsDialog() {
 
                 <EntityCombobox
                   value={accountId}
+                  disabled={isImporting}
                   options={bankAccounts.map((account) => ({
                     value: account.id,
                     label: account.bankName
@@ -288,6 +314,7 @@ export function ImportFinancialTransactionsDialog() {
                   onChange={(value) => {
                     setAccountId(value)
                     setPreview(null)
+                    csvReview.reset()
                   }}
                 />
 
@@ -307,6 +334,7 @@ export function ImportFinancialTransactionsDialog() {
                   onChange={(event) => {
                     setFile(event.target.files?.[0] ?? null)
                     setPreview(null)
+                    csvReview.reset()
                   }}
                 />
 
@@ -346,6 +374,16 @@ export function ImportFinancialTransactionsDialog() {
                 )}
               </div>
             )}
+            </fieldset>
+
+            {csvReview.preview && (
+              <FileImportReview
+                preview={csvReview.preview}
+                selected={csvReview.selected}
+                onChange={csvReview.setSelected}
+                disabled={isImporting}
+              />
+            )}
 
             <div className="rounded-xl border bg-muted/30 p-3 text-xs text-muted-foreground">
               As transações importadas entram no sistema como lançamentos
@@ -366,9 +404,10 @@ export function ImportFinancialTransactionsDialog() {
 
             <Button
               type="submit"
-              disabled={isImporting || Boolean(preview && selectedExternalIds.length === 0)}
+              disabled={isImporting || Boolean(preview && selectedExternalIds.length === 0)
+                || Boolean(csvReview.preview && !csvReview.selection)}
             >
-              {isImporting ? "Processando..." : importKind === "OFX_BANK_STATEMENT" && !preview ? "Gerar prévia" : "Importar selecionados"}
+              {isImporting ? "Processando..." : hasPreview ? "Importar selecionados" : "Gerar prévia"}
             </Button>
           </AppDialogFooter>
         </form>
