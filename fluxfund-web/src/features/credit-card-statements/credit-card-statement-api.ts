@@ -1,4 +1,5 @@
 import { httpClient } from "@/api/http-client"
+import { fileImportForm, type ImportSelection } from "@/utils/imports/file-import-preview"
 import type { PageResponse } from "@/types/page-response"
 import type {
   CreateCreditCardItemRequest,
@@ -151,15 +152,18 @@ export async function deleteCreditCardStatementDocument(
 export async function importCreditCardStatementOfx({
   statementId,
   file,
+  selection,
 }: {
   statementId: string
   file: File
+  selection?: ImportSelection
 }) {
-  const formData = new FormData()
-  formData.append("file", file)
+  const formData = fileImportForm(file, selection)
 
   const response = await httpClient.post<CreditCardStatementImportResponse>(
-    `/api/v1/credit-card-statements/${statementId}/import-ofx`,
+    selection
+      ? `/api/v1/credit-card-statements/${statementId}/import/ofx/confirm`
+      : `/api/v1/credit-card-statements/${statementId}/import-ofx`,
     formData,
     {
       headers: {
@@ -183,16 +187,17 @@ export async function importCreditCardStatementFile({
   statementId,
   profile,
   file,
+  selection,
 }: {
   statementId: string
   profile: ImportProfile
   file: File
+  selection?: ImportSelection
 }) {
-  const formData = new FormData()
-  formData.append("file", file)
+  const formData = fileImportForm(file, selection)
 
   const response = await httpClient.post<CreditCardStatementImportResponse>(
-    `/api/v1/credit-card-statements/${statementId}/import/file`,
+    `/api/v1/credit-card-statements/${statementId}/import/file${selection ? "/confirm" : ""}`,
     formData,
     {
       params: {

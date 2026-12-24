@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -30,6 +31,8 @@ import com.fluxfund.api.security.OrganizationAccessService;
 import com.fluxfund.api.shared.exception.BusinessException;
 import com.fluxfund.api.shared.exception.ResourceNotFoundException;
 import com.fluxfund.api.shared.importer.ImportProfile;
+import com.fluxfund.api.shared.importer.FileImportPreview;
+import com.fluxfund.api.shared.importer.FileImportPreview.Status;
 import com.fluxfund.api.shared.importer.ImportedTransactionRow;
 
 import lombok.RequiredArgsConstructor;
@@ -46,27 +49,46 @@ public class FinancialTransactionCsvImportService {
     private final MercadoPagoAccountCsvParser mercadoPagoParser;
     private final ImportBatchRepository importBatchRepository;
 
+    @Transactional(readOnly = true)
+    public FileImportPreview preview(UUID organizationId, UUID accountId, ImportProfile profile, MultipartFile file) {
+        organizationAccessService.requireFinanceWriteAccess(organizationId);
+        validateProfile(profile);
+        validateAccount(accountRepository.findByIdAndOrganizationIdAndActiveTrue(accountId, organizationId)
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found")));
+        return buildPreview(organizationId, accountId, profile, file, mercadoPagoParser.parse(file));
+    }
+
+    private FileImportPreview buildPreview(UUID organizationId, UUID accountId, ImportProfile profile, MultipartFile file,
+            List<ImportedTransactionRow> rows) {
+        var items = FileImportPreview.rows(rows, row ->
+                financialTransactionRepository.existsByOrganizationIdAndAccountIdAndExternalId(
+                        organizationId, accountId, row.externalId()) ? Status.DUPLICATE : Status.READY);
+        return FileImportPreview.create(organizationId, accountId, profile.name(), file, items, null);
+    }
+
     public ImportOfxResponse importCsv(
             UUID organizationId,
             UUID accountId,
             ImportProfile profile,
             MultipartFile file) {
+        return importCsv(organizationId, accountId, profile, file, null);
+    }
 
+    public ImportOfxResponse importCsv(UUID organizationId, UUID accountId, ImportProfile profile,
+            MultipartFile file, FileImportPreview.Selection selection) {
         organizationAccessService.requireFinanceWriteAccess(organizationId);
-
-        if (profile != ImportProfile.MERCADO_PAGO_ACCOUNT_CSV) {
-            throw new BusinessException("Perfil de importação inválido para extrato bancário CSV.");
-        }
+        validateProfile(profile);
 
         Organization organization = organizationRepository.findByIdAndActiveTrue(organizationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Organization not found"));
 
-        Account account = accountRepository.findByIdAndOrganizationIdAndActiveTrue(accountId, organizationId)
+        Account account = accountRepository.findActiveForImport(accountId, organizationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
 
-        if (account.getType() == AccountType.CREDIT_CARD) {
-            throw new BusinessException("CSV bancário não pode ser importado em conta de cartão.");
-        }
+        validateAccount(account);
+        List<ImportedTransactionRow> rows = mercadoPagoParser.parse(file);
+        Set<Integer> selected = selection == null ? null
+                : buildPreview(organizationId, accountId, profile, file, rows).validate(selection);
 
         ImportBatch importBatch = new ImportBatch();
 
@@ -104,14 +126,14 @@ public class FinancialTransactionCsvImportService {
         importBatch = importBatchRepository.save(
                 importBatch);
 
-        List<ImportedTransactionRow> rows = mercadoPagoParser.parse(file);
-
         int imported = 0;
         int ignoredDuplicates = 0;
         int failed = 0;
         List<String> errors = new ArrayList<>();
 
-        for (ImportedTransactionRow row : rows) {
+        for (int index = 0; index < rows.size(); index++) {
+            if (selected != null && !selected.contains(index)) continue;
+            ImportedTransactionRow row = rows.get(index);
             try {
                 boolean alreadyExists = financialTransactionRepository
                         .existsByOrganizationIdAndAccountIdAndExternalId(
@@ -153,6 +175,18 @@ public class FinancialTransactionCsvImportService {
                 failed,
                 errors,
                 importBatch.getId());
+    }
+
+    private void validateProfile(ImportProfile profile) {
+        if (profile != ImportProfile.MERCADO_PAGO_ACCOUNT_CSV) {
+            throw new BusinessException("Perfil de importação inválido para extrato bancário CSV.");
+        }
+    }
+
+    private void validateAccount(Account account) {
+        if (account.getType() == AccountType.CREDIT_CARD) {
+            throw new BusinessException("CSV bancário não pode ser importado em conta de cartão.");
+        }
     }
 
     private FinancialTransaction createBankTransaction(

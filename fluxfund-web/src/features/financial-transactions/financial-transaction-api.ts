@@ -1,4 +1,5 @@
 import { httpClient } from "@/api/http-client"
+import { fileImportForm, type ImportSelection } from "@/utils/imports/file-import-preview"
 import type { PageResponse } from "@/types/page-response"
 import type { BulkCancelFinancialTransactionsResponse, BulkClassificationUndoCheck, BulkClassificationUndoResponse, ClassificationUndoCheck, ClassificationUndoResponse, ClassifyFinancialTransactionRequest, CreateAccountTransferRequest, CreateFinancialTransactionRequest, CreateTransactionAllocationRequest, FinancialTransaction, FinancialTransactionClassificationSuggestion, ImportCsvResponse, ImportOfxResponse, OfxImportConfirmRequest, OfxImportPreviewResponse, TransactionAllocation, TransferDirection, TransferMatchSuggestion, UpdateFinancialTransactionRequest, UpdateTransactionAllocationRequest } from "./financial-transaction-types"
 import type { ImportProfile } from "@/utils/imports/import-profile"
@@ -229,16 +230,17 @@ export async function importCsvFile({
   accountId,
   profile,
   file,
+  selection,
 }: {
   accountId: string
   profile: ImportProfile
   file: File
+  selection?: ImportSelection
 }) {
-  const formData = new FormData()
-  formData.append("file", file)
+  const formData = fileImportForm(file, selection)
 
   const response = await httpClient.post<ImportCsvResponse>(
-    "/api/v1/financial-transactions/import/csv",
+    selection ? "/api/v1/financial-transactions/import/csv/confirm" : "/api/v1/financial-transactions/import/csv",
     formData,
     {
       params: {

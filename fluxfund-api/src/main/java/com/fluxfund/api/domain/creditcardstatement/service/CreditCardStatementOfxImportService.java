@@ -36,6 +36,8 @@ import com.fluxfund.api.domain.organization.Organization;
 import com.fluxfund.api.security.OrganizationAccessService;
 import com.fluxfund.api.shared.exception.BusinessException;
 import com.fluxfund.api.shared.exception.ResourceNotFoundException;
+import com.fluxfund.api.shared.importer.FileImportPreview;
+import com.fluxfund.api.shared.importer.FileImportPreview.Status;
 import com.fluxfund.api.shared.ofx.OfxTextNormalizer;
 import com.webcohesion.ofx4j.domain.data.MessageSetType;
 import com.webcohesion.ofx4j.domain.data.ResponseEnvelope;
@@ -64,22 +66,102 @@ public class CreditCardStatementOfxImportService {
         private final CreditCardOfxEntryClassifier entryClassifier;
         private final CreditCardStatementCreditService creditService;
 
+        @Transactional(readOnly = true)
+        public FileImportPreview preview(UUID organizationId, UUID statementId, MultipartFile file) {
+                organizationAccessService.requireFinanceWriteAccess(organizationId);
+                validateFile(file);
+                CreditCardStatement statement = statementRepository.findByIdAndOrganizationId(statementId, organizationId)
+                                .orElseThrow(() -> new ResourceNotFoundException("Credit card statement not found"));
+                validateStatement(statement);
+                StatementResponse parsed = readStatement(file);
+                List<Transaction> transactions = getTransactions(parsed);
+                return buildPreview(organizationId, statement, file, transactions, analyzePaymentPeriod(parsed, transactions));
+        }
+
+        private FileImportPreview buildPreview(UUID organizationId, CreditCardStatement statement, MultipartFile file,
+                        List<Transaction> transactions, PaymentPeriodAnalysis analysis) {
+                List<FileImportPreview.Item> items = new ArrayList<>();
+                Set<String> seen = new HashSet<>();
+                Set<UUID> matchedPayments = new HashSet<>();
+                for (Transaction transaction : transactions) {
+                        String externalId = normalizeExternalId(transaction);
+                        String description = buildDescription(transaction);
+                        LocalDate date = transaction.getDatePosted() == null ? null : requirePostedDate(transaction);
+                        BigDecimal amount = transaction.getBigDecimalAmount();
+                        Status status;
+                        String reason = null;
+                        UUID existingId = null;
+                        if (externalId == null || externalId.isBlank() || date == null
+                                        || amount == null || amount.signum() == 0) {
+                                status = Status.INVALID;
+                                reason = "FITID, data ou valor inválido.";
+                        } else if (!seen.add(externalId)) {
+                                status = Status.DUPLICATE;
+                                reason = "FITID repetido no arquivo.";
+                        } else {
+                                switch (entryClassifier.classify(transaction, description)) {
+                                        case EXPENSE -> {
+                                                var existing = financialTransactionRepository
+                                                                .findByOrganizationIdAndCreditCardStatementIdAndExternalId(
+                                                                                organizationId, statement.getId(), externalId);
+                                                status = existing.map(item -> item.getStatus() == FinancialTransactionStatus.CANCELED
+                                                                ? Status.RESTORE : Status.DUPLICATE).orElse(Status.READY);
+                                                existingId = existing.map(FinancialTransaction::getId).orElse(null);
+                                        }
+                                        case PAYMENT -> {
+                                                if (analysis.belongsToPreviousStatement(externalId)) {
+                                                        status = Status.PREVIOUS_PAYMENT;
+                                                        reason = "Pagamento referente ao saldo anterior.";
+                                                } else if (analysis.requiresReview(externalId)) {
+                                                        status = Status.REVIEW;
+                                                        reason = "O pagamento pode abranger o saldo anterior e o atual.";
+                                                } else {
+                                                        var decision = assessPayment(organizationId, statement, externalId,
+                                                                        amount.abs(), date);
+                                                        status = decision.status();
+                                                        reason = decision.reason();
+                                                        if (decision.match() != null) {
+                                                                existingId = decision.match().getId();
+                                                                if (!matchedPayments.add(existingId)) {
+                                                                        status = Status.REVIEW;
+                                                                        reason = "Outro lançamento do arquivo pode conciliar o mesmo pagamento.";
+                                                                }
+                                                        }
+                                                }
+                                        }
+                                        default -> {
+                                                status = Status.REVIEW;
+                                                reason = "Crédito ou estorno precisa de revisão manual.";
+                                        }
+                                }
+                        }
+                        items.add(new FileImportPreview.Item(items.size(), date, description, amount, externalId,
+                                        transaction.getCheckNumber(), null, null, status, reason, existingId));
+                }
+                var openingBalance = analysis.reliable()
+                                ? new FileImportPreview.OpeningBalance(analysis.previousBalanceAmount(), analysis.previousCreditAmount())
+                                : null;
+                return FileImportPreview.create(organizationId, statement.getId(), "CARD_OFX", file, items, openingBalance);
+        }
+
         public CreditCardStatementImportResponse importOfx(
                         UUID organizationId,
                         UUID statementId,
                         MultipartFile file) {
+                return importOfx(organizationId, statementId, file, null);
+        }
+
+        public CreditCardStatementImportResponse importOfx(UUID organizationId, UUID statementId, MultipartFile file,
+                        FileImportPreview.Selection selection) {
 
                 organizationAccessService.requireFinanceWriteAccess(organizationId);
                 validateFile(file);
 
                 CreditCardStatement creditCardStatement = statementRepository
-                                .findByIdAndOrganizationId(statementId, organizationId)
+                                .findByIdAndOrganizationIdForUpdate(statementId, organizationId)
                                 .orElseThrow(() -> new ResourceNotFoundException("Credit card statement not found"));
 
-                if (creditCardStatement.getStatus() == CreditCardStatementStatus.PAID
-                                || creditCardStatement.getStatus() == CreditCardStatementStatus.CANCELED) {
-                        throw new BusinessException("Cannot import items into paid or canceled statements");
-                }
+                validateStatement(creditCardStatement);
 
                 Organization organization = creditCardStatement.getOrganization();
                 Account creditCardAccount = creditCardStatement.getCreditCardAccount();
@@ -104,19 +186,17 @@ public class CreditCardStatementOfxImportService {
 
                 List<String> errors = new ArrayList<>();
 
-                try (InputStream inputStream = file.getInputStream()) {
-                        AggregateUnmarshaller<ResponseEnvelope> unmarshaller = new AggregateUnmarshaller<>(
-                                        ResponseEnvelope.class);
-
-                        ResponseEnvelope envelope = unmarshaller.unmarshal(inputStream);
-
-                        StatementResponse ofxStatement = extractStatement(envelope);
+                try {
+                        StatementResponse ofxStatement = readStatement(file);
 
                         List<Transaction> transactions = getTransactions(ofxStatement);
 
                         PaymentPeriodAnalysis paymentAnalysis = analyzePaymentPeriod(
                                         ofxStatement,
                                         transactions);
+                        Set<Integer> selected = selection == null ? null
+                                        : buildPreview(organizationId, creditCardStatement, file, transactions, paymentAnalysis)
+                                                        .validate(selection);
 
                         if (paymentAnalysis.reliable()) {
 
@@ -129,7 +209,9 @@ public class CreditCardStatementOfxImportService {
                                 statementRepository.save(creditCardStatement);
                         }
 
-                        for (Transaction ofxTransaction : transactions) {
+                        for (int index = 0; index < transactions.size(); index++) {
+                                if (selected != null && !selected.contains(index)) continue;
+                                Transaction ofxTransaction = transactions.get(index);
                                 try {
                                         String externalId = normalizeExternalId(ofxTransaction);
 
@@ -294,6 +376,24 @@ public class CreditCardStatementOfxImportService {
                         throw exception;
                 } catch (Exception exception) {
                         throw new BusinessException("Could not import credit card OFX file: " + exception.getMessage());
+                }
+        }
+
+        private StatementResponse readStatement(MultipartFile file) {
+                try (InputStream inputStream = file.getInputStream()) {
+                        var unmarshaller = new AggregateUnmarshaller<>(ResponseEnvelope.class);
+                        return extractStatement(unmarshaller.unmarshal(inputStream));
+                } catch (BusinessException exception) {
+                        throw exception;
+                } catch (Exception exception) {
+                        throw new BusinessException("Could not read credit card OFX file: " + exception.getMessage());
+                }
+        }
+
+        private void validateStatement(CreditCardStatement statement) {
+                if (statement.getStatus() == CreditCardStatementStatus.PAID
+                                || statement.getStatus() == CreditCardStatementStatus.CANCELED) {
+                        throw new BusinessException("Cannot import items into paid or canceled statements");
                 }
         }
 
@@ -662,13 +762,46 @@ public class CreditCardStatementOfxImportService {
 
                         List<String> warnings) {
 
+                BigDecimal amount = requireAmount(ofxTransaction).abs();
+                LocalDate paymentDate = requirePostedDate(ofxTransaction);
+                PaymentDecision decision = assessPayment(organizationId, statement, externalId, amount, paymentDate);
+
+                if (decision.status() == Status.DUPLICATE) {
+                        return PaymentImportResult.DUPLICATE;
+                }
+                if (decision.status() == Status.REVIEW) {
+                        warnings.add(description + ": " + decision.reason());
+                        return PaymentImportResult.REVIEW_REQUIRED;
+                }
+                if (decision.match() != null) {
+                        fillStatementImportData(decision.match(), ofxTransaction, externalId, description);
+                        paymentRepository.save(decision.match());
+                        return PaymentImportResult.RECONCILED;
+                }
+
+                CreditCardStatementPayment payment = new CreditCardStatementPayment();
+                payment.setOrganization(statement.getOrganization());
+                payment.setStatement(statement);
+                payment.setPaymentDate(paymentDate);
+                payment.setAmount(amount);
+                payment.setAppliedAmount(amount);
+                payment.setAdvanceCreditAmount(BigDecimal.ZERO);
+                fillStatementImportData(payment, ofxTransaction, externalId, description);
+                paymentRepository.save(payment);
+                return PaymentImportResult.CREATED;
+        }
+
+        private record PaymentDecision(Status status, String reason, CreditCardStatementPayment match) {}
+
+        private PaymentDecision assessPayment(UUID organizationId, CreditCardStatement statement, String externalId,
+                        BigDecimal amount, LocalDate paymentDate) {
                 if (paymentRepository
                                 .existsByOrganizationIdAndStatementIdAndStatementExternalId(
                                                 organizationId,
                                                 statement.getId(),
                                                 externalId)) {
 
-                        return PaymentImportResult.DUPLICATE;
+                        return new PaymentDecision(Status.DUPLICATE, "Pagamento já importado nesta fatura.", null);
                 }
 
                 var legacyItem = financialTransactionRepository
@@ -681,19 +814,10 @@ public class CreditCardStatementOfxImportService {
 
                                 && legacyItem.get().getStatus() != FinancialTransactionStatus.CANCELED) {
 
-                        warnings.add(
-                                        "O pagamento \""
-                                                        + description
-                                                        + "\" ainda existe como item ativo da fatura. "
-                                                        + "Cancele esse item incorreto antes de reimportar.");
-
-                        return PaymentImportResult.REVIEW_REQUIRED;
+                        return new PaymentDecision(Status.REVIEW,
+                                        "O pagamento ainda existe como item ativo da fatura. Cancele o item incorreto antes de reimportar.",
+                                        null);
                 }
-
-                BigDecimal amount = requireAmount(ofxTransaction)
-                                .abs();
-
-                LocalDate paymentDate = requirePostedDate(ofxTransaction);
 
                 List<CreditCardStatementPayment> possibleMatches = paymentRepository
                                 .findPossibleStatementMatches(
@@ -704,54 +828,17 @@ public class CreditCardStatementOfxImportService {
                                                 paymentDate.plusDays(3));
 
                 if (possibleMatches.size() > 1) {
-
-                        warnings.add(
-                                        "Mais de um pagamento existente pode corresponder a \""
-                                                        + description
-                                                        + "\". Faça a conciliação manual.");
-
-                        return PaymentImportResult.REVIEW_REQUIRED;
+                        return new PaymentDecision(Status.REVIEW,
+                                        "Mais de um pagamento existente corresponde à linha. Faça a conciliação manual.",
+                                        null);
                 }
 
                 if (possibleMatches.size() == 1) {
-
-                        CreditCardStatementPayment existingPayment = possibleMatches.get(0);
-
-                        fillStatementImportData(
-                                        existingPayment,
-                                        ofxTransaction,
-                                        externalId,
-                                        description);
-
-                        paymentRepository.save(existingPayment);
-
-                        return PaymentImportResult.RECONCILED;
+                        return new PaymentDecision(Status.RECONCILE,
+                                        "Vincula a referência do OFX a um pagamento existente.", possibleMatches.get(0));
                 }
 
-                CreditCardStatementPayment payment = new CreditCardStatementPayment();
-
-                payment.setOrganization(
-                                statement.getOrganization());
-
-                payment.setStatement(statement);
-
-                payment.setPaymentDate(paymentDate);
-
-                payment.setAmount(amount);
-
-                payment.setAppliedAmount(amount);
-
-                payment.setAdvanceCreditAmount(BigDecimal.ZERO);
-
-                fillStatementImportData(
-                                payment,
-                                ofxTransaction,
-                                externalId,
-                                description);
-
-                paymentRepository.save(payment);
-
-                return PaymentImportResult.CREATED;
+                return new PaymentDecision(Status.PAYMENT, "Registra um novo pagamento nesta fatura.", null);
         }
 
         private void fillStatementImportData(

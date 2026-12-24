@@ -35,6 +35,7 @@ import com.fluxfund.api.domain.importbatch.repository.ImportBatchRepository;
 import com.fluxfund.api.domain.organization.Organization;
 import com.fluxfund.api.security.OrganizationAccessService;
 import com.fluxfund.api.shared.importer.ImportProfile;
+import com.fluxfund.api.shared.importer.FileImportPreview;
 import com.fluxfund.api.shared.importer.ImportedTransactionRow;
 
 @ExtendWith(MockitoExtension.class)
@@ -102,7 +103,7 @@ class CreditCardStatementSpreadsheetImportServiceTest {
                 new byte[] { 1 });
 
         when(statementRepository
-                .findByIdAndOrganizationId(statementId, organizationId))
+                .findByIdAndOrganizationIdForUpdate(statementId, organizationId))
                 .thenReturn(Optional.of(statement));
 
         when(bradescoParser.parse(file)).thenReturn(List.of(creditRow));
@@ -186,7 +187,17 @@ class CreditCardStatementSpreadsheetImportServiceTest {
 
         when(statementRepository.findByIdAndOrganizationId(statementId, organizationId))
                 .thenReturn(Optional.of(statement));
+        when(statementRepository.findByIdAndOrganizationIdForUpdate(statementId, organizationId))
+                .thenReturn(Optional.of(statement));
         when(bradescoParser.parse(file)).thenReturn(rows);
+        var canceled = new FinancialTransaction();
+        canceled.setStatus(com.fluxfund.api.domain.financialtransaction.FinancialTransactionStatus.CANCELED);
+        when(financialTransactionRepository.findByOrganizationIdAndCreditCardStatementIdAndExternalId(
+                organizationId, statementId, "installment-1")).thenReturn(Optional.of(canceled));
+        when(financialTransactionRepository.findByOrganizationIdAndCreditCardStatementIdAndExternalId(
+                organizationId, statementId, "installment-6")).thenReturn(Optional.empty());
+        when(financialTransactionRepository.findByOrganizationIdAndCreditCardStatementIdAndExternalId(
+                organizationId, statementId, "installment-12")).thenReturn(Optional.empty());
         when(importBatchRepository.save(any())).thenAnswer(invocation -> {
             ImportBatch batch = invocation.getArgument(0);
             if (batch.getId() == null) {
@@ -202,18 +213,25 @@ class CreditCardStatementSpreadsheetImportServiceTest {
             return transaction;
         });
 
-        service.importFile(organizationId, statementId, ImportProfile.BRADESCO_CREDIT_CARD_XLSX, file);
+        var preview = service.preview(organizationId, statementId, ImportProfile.BRADESCO_CREDIT_CARD_XLSX, file);
+        assertThat(preview.items()).extracting(FileImportPreview.Item::installmentNumber)
+                .containsExactly(1, 6, 12);
+        assertThat(preview.items()).extracting(FileImportPreview.Item::status)
+                .containsExactly(FileImportPreview.Status.REVIEW, FileImportPreview.Status.READY,
+                        FileImportPreview.Status.READY);
+        service.importFile(organizationId, statementId, ImportProfile.BRADESCO_CREDIT_CARD_XLSX, file,
+                new FileImportPreview.Selection(preview.version(), List.of(1, 2)));
 
         ArgumentCaptor<FinancialTransaction> captor = ArgumentCaptor.forClass(FinancialTransaction.class);
-        verify(financialTransactionRepository, times(3)).save(captor.capture());
+        verify(financialTransactionRepository, times(2)).save(captor.capture());
         List<FinancialTransaction> saved = captor.getAllValues();
         assertThat(saved).extracting(FinancialTransaction::getOriginalPurchaseDate)
                 .containsOnly(LocalDate.of(2025, 9, 20));
         assertThat(saved).extracting(FinancialTransaction::getPurchaseDate)
-                .containsExactly(LocalDate.of(2025, 9, 20), LocalDate.of(2026, 2, 20), LocalDate.of(2026, 8, 20));
+                .containsExactly(LocalDate.of(2026, 2, 20), LocalDate.of(2026, 8, 20));
         assertThat(saved).extracting(FinancialTransaction::getSettlementDate)
-                .containsExactly(LocalDate.of(2025, 9, 20), LocalDate.of(2026, 2, 20), LocalDate.of(2026, 8, 20));
-        assertThat(saved).extracting(FinancialTransaction::getInstallmentNumber).containsExactly(1, 6, 12);
+                .containsExactly(LocalDate.of(2026, 2, 20), LocalDate.of(2026, 8, 20));
+        assertThat(saved).extracting(FinancialTransaction::getInstallmentNumber).containsExactly(6, 12);
         assertThat(saved).extracting(FinancialTransaction::getInstallmentCount).containsOnly(12);
     }
 }
